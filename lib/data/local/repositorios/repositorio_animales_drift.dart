@@ -21,34 +21,60 @@ final class RepositorioAnimalesDrift implements RepositorioAnimales {
     bool soloActivos = false,
   }) async {
     try {
-      final consulta = _bd.select(_bd.animales)
-        ..where((a) => a.fechaEliminacion.isNull());
-      if (soloActivos) {
-        consulta.where(
-          (a) => const CustomExpression<bool>(
-            "NOT EXISTS (SELECT 1 FROM movimientos_inventario m WHERE m.id_animal = animales.id_animal AND m.fecha_eliminacion IS NULL AND m.tipo_movimiento IN ('venta', 'muerte'))",
-          ),
-        );
-      }
-      final texto = busqueda?.trim();
-      if (texto != null && texto.isNotEmpty) {
-        final patron =
-            '%${texto.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%';
-        consulta.where(
-          (a) =>
-              a.codigoInterno.like(patron, escapeChar: '\\') |
-              a.nombre.like(patron, escapeChar: '\\') |
-              a.arete.like(patron, escapeChar: '\\'),
-        );
-      }
-      consulta.orderBy([(a) => OrderingTerm.asc(a.codigoInterno)]);
-      return await consulta.get();
+      return await _consulta(
+        busqueda: busqueda,
+        soloActivos: soloActivos,
+      ).get();
     } on Exception {
       throw const ErrorRepositorio(
         CodigoErrorRepositorio.persistencia,
         'No se pudo consultar el inventario.',
       );
     }
+  }
+
+  @override
+  Stream<List<Animal>> observar({
+    String? busqueda,
+    bool soloActivos = false,
+  }) async* {
+    try {
+      yield* _consulta(busqueda: busqueda, soloActivos: soloActivos).watch();
+    } on Exception {
+      throw const ErrorRepositorio(
+        CodigoErrorRepositorio.persistencia,
+        'No se pudo consultar el inventario.',
+      );
+    }
+  }
+
+  SimpleSelectStatement<$AnimalesTable, Animal> _consulta({
+    String? busqueda,
+    required bool soloActivos,
+  }) {
+    final consulta = _bd.select(_bd.animales)
+      ..where((a) => a.fechaEliminacion.isNull());
+    if (soloActivos) {
+      consulta.where(
+        (a) => CustomExpression<bool>(
+          "NOT EXISTS (SELECT 1 FROM movimientos_inventario m WHERE m.id_animal = animales.id_animal AND m.fecha_eliminacion IS NULL AND m.tipo_movimiento IN ('venta', 'muerte'))",
+          watchedTables: [_bd.movimientosInventario],
+        ),
+      );
+    }
+    final texto = busqueda?.trim();
+    if (texto != null && texto.isNotEmpty) {
+      final patron =
+          '%${texto.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%';
+      consulta.where(
+        (a) =>
+            a.codigoInterno.like(patron, escapeChar: '\\') |
+            a.nombre.like(patron, escapeChar: '\\') |
+            a.arete.like(patron, escapeChar: '\\'),
+      );
+    }
+    consulta.orderBy([(a) => OrderingTerm.asc(a.codigoInterno)]);
+    return consulta;
   }
 
   @override

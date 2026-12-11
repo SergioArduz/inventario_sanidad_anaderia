@@ -4,6 +4,7 @@ enum TipoIngresoAnimal { altaInicial, compra, nacimiento }
 
 abstract interface class RepositorioAnimales {
   Future<List<Animal>> listar({String? busqueda, bool soloActivos = false});
+  Stream<List<Animal>> observar({String? busqueda, bool soloActivos = false});
   Future<Animal?> obtener(String idAnimal);
   Future<Animal> actualizar(Animal animal);
   Future<void> registrarBaja({

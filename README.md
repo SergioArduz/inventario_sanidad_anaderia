@@ -4,17 +4,84 @@ Aplicación Flutter para registrar el inventario y las actividades sanitarias
 del ganado bovino. La capa de datos del Paso 1 utiliza Drift y SQLite para
 guardar información localmente.
 
+## Paso 2: MVVM y flujo unidireccional
+
+```text
+Vista (lee AnimalesState)
+  → AnimalesEvent → AnimalesViewModel.onEvent → RepositorioAnimales
+  → Drift / SQLite → Stream de animales → AnimalesState inmutable → Vista
+```
+
+`AnimalesViewModel` es un `Notifier` de Riverpod. La vista solo lee el estado
+y envía eventos. El repositorio observa las tablas de animales y, al filtrar
+activos, movimientos de inventario: una venta o muerte actualiza el listado sin
+recargarlo. La baja exige solicitud y confirmación para el mismo animal, junto
+con tipo, responsable y fecha; conserva la ficha y su historial. La pantalla
+de demostración permite cargar, buscar, seleccionar, registrar un animal ya
+existente, editar su ficha y registrar una baja con la fecha actual. Para el
+alta y la baja, la finca y el responsable deben existir en la base. Al seleccionar
+un animal, el formulario carga sus datos; al editar, se conservan la fecha de
+nacimiento y el parto de origen. No es una pantalla final.
+El ViewModel coordina efectos de E/S y emite nuevas instantáneas; por ello, la
+operación completa es asíncrona y no constituye una función pura matemática.
+
+Antes de una escritura se espera la primera emisión de la consulta; si falla,
+no se ejecuta la escritura y se muestra el error. El botón «Cargar o reintentar»
+restablece la observación después de un fallo o cierre del flujo. Los eventos de
+escritura o confirmación enviados durante otra operación se rechazan con un
+mensaje visible. La selección y la baja pendiente se limpian al cambiar el texto
+de búsqueda o cuando el animal deja de aparecer en el resultado observado.
+La confirmación de baja se verifica nuevamente inmediatamente antes de llamar
+al repositorio: si dejó de estar vigente durante la espera, la baja se rechaza.
+Los campos del formulario de la demostración envían eventos y se guardan en el
+estado inmutable.
+
+La lista contiene copias inmutables `AnimalPresentacion`, pues los modelos de
+dominio del Paso 1 son mutables. Se usa `equatable: 2.0.8` para igualdad por
+valor sin generación; `copyWith` y las copias defensivas se implementan a mano.
+La gestión de estado usa `flutter_riverpod: 3.5.0` con Dart 3.14 y Flutter
+del proyecto. `flutter pub get` instala las dependencias; no hay generación
+adicional para estos archivos. Para regenerar Drift cuando cambien sus tablas:
+`dart run build_runner build --delete-conflicting-outputs`.
+
+Los mensajes de éxito o navegación puntuales pueden incorporarse más adelante
+como un efecto inmutable con identificador único en el estado; la vista lo
+observa una vez y envía un evento para consumirlo. El ViewModel solo debe
+limpiar el efecto si el identificador coincide, para no borrar uno más reciente.
+Esta demostración no emite todavía efectos de éxito ni navegación.
+
+Para extender el patrón a `Ordeno`, `AtencionAnimal` y `EventoReproductivo`,
+cada módulo puede tener su propio estado, eventos y ViewModel tipados, con
+repositorios observables inyectados. Conviene compartir utilidades pequeñas de
+errores, pruebas y gestión de suscripciones; las validaciones y eventos de
+dominio permanecen en sus módulos correspondientes.
+
+| Requisito | Archivo que lo implementa |
+| --- | --- |
+| Fuente de verdad e inmutabilidad | `lib/presentation/animales/animales_state.dart`, `animal_presentacion.dart` |
+| Vista de solo lectura y eventos | `lib/presentation/animales/animales_demo.dart`, `animales_event.dart` |
+| Procesamiento de eventos y estado de confirmación | `lib/presentation/animales/animales_view_model.dart`, `animales_state.dart` |
+| Inyección de base y repositorio | `lib/presentation/animales/animales_view_model.dart` |
+| Observación reactiva | `lib/domain/repositorios/repositorio_animales.dart`, `lib/data/local/repositorios/repositorio_animales_drift.dart` |
+| Pruebas de estado, flujo y Drift | `test/animales_state_test.dart`, `test/animales_view_model_test.dart`, `test/animales_stream_drift_test.dart` |
+
 ## Estructura de la capa de datos
 
 ```text
 lib/
+  presentation/animales/
+    animal_presentacion.dart           Copias y datos inmutables
+    animales_state.dart                 Estado de pantalla y formulario
+    animales_event.dart                 Eventos de usuario
+    animales_view_model.dart            Notifier y providers inyectables
+    animales_demo.dart                  Vista mínima de demostración
   domain/
     models/modelos_ganaderos.dart       Modelos del dominio
     repositorios/                       Contratos y errores de dominio
   data/local/
     database/                           Tablas, conexión y datos de desarrollo
     repositorios/                       Implementaciones con Drift
-test/                                   Pruebas de repositorios y persistencia
+test/                                   Pruebas de estado, flujo y repositorios
 ```
 
 `base_de_datos.g.dart` contiene el código generado por Drift a partir de las

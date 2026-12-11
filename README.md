@@ -228,3 +228,43 @@ conectado a la aplicación:
 3. Buscar el código y comprobar la ficha y su movimiento inicial.
 
 No se debe desinstalar la aplicación ni borrar sus datos entre los pasos.
+
+## Paso 3: inicio, listado y formulario
+
+La vista de animales observa `AnimalesState` y envía `CargarAnimales` y
+`BuscarAnimales`. Para registrar o editar se abre un formulario con estado y
+eventos propios en `formulario_animal_view_model.dart`; este valida los datos y
+envía `AgregarAnimal` o `EditarAnimal` al ViewModel existente. Tras el guardado,
+la vista consume una sola vez el identificador del efecto antes de volver al
+listado. El repositorio mantiene la comprobación transaccional del código único
+y la coherencia con los movimientos.
+
+El alta registra un ingreso inicial de un animal que ya se encuentra en la
+finca. Requiere una finca y un usuario activo ya registrados; en esta etapa aún
+no hay pantallas para crearlos. No se insertan datos de ejemplo automáticamente.
+Las fechas de nacimiento se introducen como `dd/MM/aaaa`; si no se conocen,
+se deja la fecha vacía. La selección de parto para registrar nacimientos, el
+detalle y la baja desde la interfaz quedan pendientes. Active Recall se describe en la sección siguiente. No se añadieron dependencias para esta etapa.
+
+## Active Recall
+
+El repaso ofrece «Protocolos de campo» (12 tarjetas de `tarjetas_protocolo.dart`)
+y «Mi hato». El ViewModel consulta los repositorios locales, prepara las tarjetas
+y conserva la respuesta correcta privada; el estado identifica la respuesta
+correcta y muestra su fuente solo después del evento `RevelarRespuesta`. Las
+opciones incluyen la correcta y se mezclan sin señalarla. Los eventos de selección,
+escritura opcional, revelación, autoevaluación, siguiente y fin comparten el mismo
+flujo en ambos modos. Solo el modo de protocolos admite respuesta escrita mediante
+su evento; la interfaz actual ofrece selección en ambos modos.
+
+«Olvidado» agrega la tarjeta al final de la cola de la sesión. El resumen cuenta
+cada autoevaluación, incluidas repeticiones, por categoría y resultado. No se
+guarda progreso entre sesiones. Si faltan datos para un tipo se explica en pantalla.
+Para sanidad se exige un único tipo pendiente o próximo por animal y otra jornada
+registrada que permita construir una opción distinta. Para parto se usa la fecha
+probable del último evento reproductivo, siempre identificada como estimada; no se
+usa un evento anterior si el último ya es un parto. Para producción se suman los
+ordeños desde el inicio del día de hace seis días hasta el instante actual, con
+dos o más vacas y sin empate en el primer lugar. Las fechas alternativas de parto
+son distracciones, no pronósticos. Los textos clínicos generales se marcan como
+pendientes de validación veterinaria / SENASAG.

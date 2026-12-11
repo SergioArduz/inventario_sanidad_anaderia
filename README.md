@@ -240,11 +240,15 @@ listado. El repositorio mantiene la comprobación transaccional del código úni
 y la coherencia con los movimientos.
 
 El alta registra un ingreso inicial de un animal que ya se encuentra en la
-finca. Requiere una finca y un usuario activo ya registrados; en esta etapa aún
-no hay pantallas para crearlos. No se insertan datos de ejemplo automáticamente.
+finca. Requiere una finca y un usuario activo ya registrados; ambos pueden crearse
+desde «Fincas y responsables» o desde el formulario. No se insertan datos de
+ejemplo automáticamente.
 Las fechas de nacimiento se introducen como `dd/MM/aaaa`; si no se conocen,
-se deja la fecha vacía. La selección de parto para registrar nacimientos, el
-detalle y la baja desde la interfaz quedan pendientes. Active Recall se describe en la sección siguiente. No se añadieron dependencias para esta etapa.
+se deja la fecha vacía. Desde el listado se abre la ficha con un resumen de
+movimientos, atenciones, partos y ordeños. La baja por venta o muerte solicita
+responsable y confirmación, registra la fecha y hora actuales y conserva el
+historial. La selección de parto para registrar nacimientos queda pendiente.
+Active Recall se describe en la sección siguiente. No se añadieron dependencias.
 
 ## Active Recall
 

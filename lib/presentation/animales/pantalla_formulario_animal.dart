@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../configuracion/pantalla_configuracion.dart';
 import 'animal_presentacion.dart';
 import 'formulario_animal_view_model.dart';
 
@@ -114,6 +115,22 @@ class _PantallaFormularioAnimalState
                   'Para registrar un animal necesitas una finca y un responsable activo registrados previamente.',
                 ),
               ),
+            OutlinedButton(
+              onPressed: estado.guardando
+                  ? null
+                  : () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const PantallaConfiguracion(),
+                        ),
+                      );
+                      if (context.mounted) {
+                        vm.onEvent(const RecargarOpcionesAnimal());
+                      }
+                    },
+              child: const Text('Registrar finca o responsable'),
+            ),
+            const SizedBox(height: 16),
             opciones('finca', 'Finca *', estado.fincas),
             opciones('usuario', 'Responsable *', estado.usuarios),
           ],

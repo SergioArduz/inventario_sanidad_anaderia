@@ -6,6 +6,7 @@ import 'animales_event.dart';
 import 'animales_state.dart';
 import 'animales_view_model.dart';
 import 'pantalla_formulario_animal.dart';
+import 'pantalla_detalle_animal.dart';
 
 class PantallaAnimales extends ConsumerStatefulWidget {
   const PantallaAnimales({super.key});
@@ -59,6 +60,14 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
           Expanded(
             child: _ContenidoAnimales(
               estado: estado,
+              verDetalle: (animal) {
+                vm.onEvent(SeleccionarAnimal(animal.idAnimal));
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PantallaDetalleAnimal(animal: animal),
+                  ),
+                );
+              },
               editar: (animal) {
                 vm.onEvent(SeleccionarAnimal(animal.idAnimal));
                 Navigator.of(context).push(
@@ -81,10 +90,12 @@ class _ContenidoAnimales extends StatelessWidget {
     required this.estado,
     required this.reintentar,
     required this.editar,
+    required this.verDetalle,
   });
   final AnimalesState estado;
   final VoidCallback reintentar;
   final void Function(AnimalPresentacion) editar;
+  final void Function(AnimalPresentacion) verDetalle;
 
   @override
   Widget build(BuildContext context) {
@@ -131,15 +142,20 @@ class _ContenidoAnimales extends StatelessWidget {
       itemBuilder: (context, index) => _FichaAnimal(
         animal: estado.animales[index],
         editar: () => editar(estado.animales[index]),
+        verDetalle: () => verDetalle(estado.animales[index]),
       ),
     );
   }
 }
 
 class _FichaAnimal extends StatelessWidget {
-  const _FichaAnimal({required this.animal, required this.editar});
+  const _FichaAnimal({
+    required this.animal,
+    required this.editar,
+    required this.verDetalle,
+  });
   final AnimalPresentacion animal;
-  final VoidCallback editar;
+  final VoidCallback editar, verDetalle;
 
   @override
   Widget build(BuildContext context) {
@@ -148,6 +164,7 @@ class _FichaAnimal extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: ListTile(
+        onTap: verDetalle,
         title: Text(
           nombre == null || nombre.isEmpty ? animal.codigoInterno : nombre,
         ),

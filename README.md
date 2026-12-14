@@ -250,25 +250,16 @@ responsable y confirmación, registra la fecha y hora actuales y conserva el
 historial. La selección de parto para registrar nacimientos queda pendiente.
 Active Recall se describe en la sección siguiente. No se añadieron dependencias.
 
-## Active Recall
+## Active Recall: repaso libre de la jornada
 
-El repaso ofrece «Protocolos de campo» (12 tarjetas de `tarjetas_protocolo.dart`)
-y «Mi hato». El ViewModel consulta los repositorios locales, prepara las tarjetas
-y conserva la respuesta correcta privada; el estado identifica la respuesta
-correcta y muestra su fuente solo después del evento `RevelarRespuesta`. Las
-opciones incluyen la correcta y se mezclan sin señalarla. Los eventos de selección,
-escritura opcional, revelación, autoevaluación, siguiente y fin comparten el mismo
-flujo en ambos modos. Solo el modo de protocolos admite respuesta escrita mediante
-su evento; la interfaz actual ofrece selección en ambos modos.
+La pantalla invita a escribir lo recordado sobre las actividades de hoy. Al
+pulsar «Comparar con registros», el ViewModel consulta los repositorios locales
+y muestra movimientos, atenciones realizadas y ordeños del día local del
+dispositivo, incluidos animales inactivos no eliminados. No presenta atenciones
+futuras como realizadas. Después el usuario se autoevalúa: Olvidado, Bien o Fácil.
+Si no hay registros en alguna categoría, la pantalla lo indica. El texto y la
+autoevaluación solo duran la sesión y nunca modifican los datos guardados.
 
-«Olvidado» agrega la tarjeta al final de la cola de la sesión. El resumen cuenta
-cada autoevaluación, incluidas repeticiones, por categoría y resultado. No se
-guarda progreso entre sesiones. Si faltan datos para un tipo se explica en pantalla.
-Para sanidad se exige un único tipo pendiente o próximo por animal y otra jornada
-registrada que permita construir una opción distinta. Para parto se usa la fecha
-probable del último evento reproductivo, siempre identificada como estimada; no se
-usa un evento anterior si el último ya es un parto. Para producción se suman los
-ordeños desde el inicio del día de hace seis días hasta el instante actual, con
-dos o más vacas y sin empate en el primer lugar. Las fechas alternativas de parto
-son distracciones, no pronósticos. Los textos clínicos generales se marcan como
-pendientes de validación veterinaria / SENASAG.
+Flujo: pantalla → eventos → ViewModel → repositorios → estado inmutable → pantalla.
+Las consultas se realizan al comparar; antes no se muestran registros. El proceso
+funciona sin conexión y no requiere cambios en el esquema de Drift.

@@ -37,7 +37,7 @@ class PantallaInicio extends StatelessWidget {
         OutlinedButton.icon(
           onPressed: () => Navigator.pushNamed(context, '/repaso'),
           icon: const Icon(Icons.school_outlined),
-          label: const Text('Active Recall · Repaso'),
+          label: const Text('Repaso de la jornada'),
           style: OutlinedButton.styleFrom(minimumSize: const Size(48, 56)),
         ),
       ],

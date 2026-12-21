@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/sync/sincronizador_relacional.dart';
 import 'animal_presentacion.dart';
 import 'animales_event.dart';
 import 'animales_state.dart';
 import 'animales_view_model.dart';
 import 'pantalla_formulario_animal.dart';
 import 'pantalla_detalle_animal.dart';
+import 'simulacion_lotes.dart';
 
 class PantallaAnimales extends ConsumerStatefulWidget {
   const PantallaAnimales({super.key});
@@ -16,6 +18,54 @@ class PantallaAnimales extends ConsumerStatefulWidget {
 }
 
 class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
+  bool _sincronizando = false;
+  String _direccion = const String.fromEnvironment(
+    'SYNC_URL',
+    defaultValue: 'http://10.0.2.2:5050/api/sync/relacional',
+  );
+
+  Future<void> _sincronizar() async {
+    final credenciales = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => _DialogoSincronizacion(direccion: _direccion),
+    );
+    if (credenciales == null || !mounted) return;
+    final (url, token) = credenciales;
+    _direccion = url;
+    setState(() => _sincronizando = true);
+    try {
+      final resultado = await SincronizadorRelacional(
+        ref.read(baseDeDatosProvider),
+        url,
+        token: token,
+      ).sincronizar();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Sincronización terminada. Registros enviados: $resultado.',
+          ),
+        ),
+      );
+    } on FormatException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo sincronizar. Comprueba la conexión, la dirección y los datos.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sincronizando = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -45,6 +95,22 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
       ),
       body: Column(
         children: [
+          TextButton.icon(
+            onPressed: _sincronizando ? null : _sincronizar,
+            icon: const Icon(Icons.sync),
+            label: Text(
+              _sincronizando ? 'Sincronizando...' : 'Sincronizar animales',
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const PantallaSimulacionLotes(),
+              ),
+            ),
+            icon: const Icon(Icons.science_outlined),
+            label: const Text('Simulación de lotes'),
+          ),
           Padding(
             padding: const EdgeInsets.all(16),
             child: TextFormField(
@@ -57,6 +123,16 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
               onChanged: (texto) => vm.onEvent(BuscarAnimales(texto)),
             ),
           ),
+          if (estado.observacionActiva &&
+              estado.error == null &&
+              !estado.cargando)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Animales encontrados: ${estado.animales.length}'),
+              ),
+            ),
           Expanded(
             child: _ContenidoAnimales(
               estado: estado,
@@ -83,6 +159,55 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
       ),
     );
   }
+}
+
+/// El controlador vive hasta que la ruta del diálogo termina su transición.
+class _DialogoSincronizacion extends StatefulWidget {
+  const _DialogoSincronizacion({required this.direccion});
+  final String direccion;
+
+  @override
+  State<_DialogoSincronizacion> createState() => _DialogoSincronizacionState();
+}
+
+class _DialogoSincronizacionState extends State<_DialogoSincronizacion> {
+  late final TextEditingController _controlador;
+  final _token = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controlador = TextEditingController(text: widget.direccion);
+  }
+
+  @override
+  void dispose() {
+    _controlador.dispose();
+    _token.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Sincronizar animales'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(controller: _controlador, decoration: const InputDecoration(labelText: 'URL de la API')),
+        TextField(controller: _token, obscureText: true, decoration: const InputDecoration(labelText: 'Clave de acceso')),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, (_controlador.text, _token.text)),
+        child: const Text('Sincronizar'),
+      ),
+    ],
+  );
 }
 
 class _ContenidoAnimales extends StatelessWidget {
@@ -170,7 +295,7 @@ class _FichaAnimal extends StatelessWidget {
         ),
         trailing: TextButton(onPressed: editar, child: const Text('Editar')),
         subtitle: Text(
-          'Código: ${animal.codigoInterno}${arete == null || arete.isEmpty ? '' : ' · Arete: $arete'}',
+          'Código: ${animal.codigoInterno}${arete == null || arete.isEmpty ? '' : ' · Arete: $arete'}\n${animal.estadoSync == 'sincronizado' ? '🟢 Sincronizado' : '🟡 Pendiente'}',
         ),
       ),
     );

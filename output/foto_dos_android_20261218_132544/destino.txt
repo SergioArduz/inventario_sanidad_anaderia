@@ -1,0 +1,8 @@
+00:00 +0: loading D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/integration_test/foto_dos_android_test.dart
+Running Gradle task 'assembleDebug'...                             34,8s
+√ Built build\app\outputs\flutter-apk\app-debug.apk
+Installing build\app\outputs\flutter-apk\app-debug.apk...        1.920ms
+00:00 +0: fotografía entre dos dispositivos Android
+DESTINO: fotografía descargada, decodificada y mostrada en Android.
+00:04 +1: (tearDownAll)
+00:05 +1: All tests passed!

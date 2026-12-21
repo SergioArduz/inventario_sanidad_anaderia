@@ -1,0 +1,13 @@
+00:00 +0: loading D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/simulacion_lotes_test.dart
+00:00 +0: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/simulacion_lotes_test.dart: el timeout muestra reintento y este se recupera
+00:01 +1: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/simulacion_lotes_test.dart: salir durante el cálculo no actualiza una pantalla cerrada
+00:01 +2: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/simulacion_lotes_test.dart: salir durante el timeout no actualiza la pantalla cerrada
+00:01 +3: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/simulacion_lotes_test.dart: salir durante la incorporación detiene el flujo
+00:01 +4: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/pantalla_animales_test.dart: lista y contador reaccionan a altas, búsqueda y bajas
+00:01 +5: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/pantalla_animales_test.dart: lista y contador reaccionan a altas, búsqueda y bajas
+00:01 +6: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/pantalla_animales_test.dart: lista y contador reaccionan a altas, búsqueda y bajas
+00:01 +7: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/pantalla_animales_test.dart: lista y contador reaccionan a altas, búsqueda y bajas
+00:02 +8: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/pantalla_animales_test.dart: lista y contador reaccionan a altas, búsqueda y bajas
+00:03 +9: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/pantalla_animales_test.dart: navega y busca por código, nombre y arete
+00:04 +10: D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/test/pantalla_animales_test.dart: muestra estado vacío y error con reintento
+00:04 +11: All tests passed!

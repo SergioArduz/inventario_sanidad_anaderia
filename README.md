@@ -231,6 +231,29 @@ No se debe desinstalar la aplicación ni borrar sus datos entre los pasos.
 
 ## Paso 3: inicio, listado y formulario
 
+### Simulación de procesamiento masivo
+
+Desde «Animales», abre «Simulación de lotes» y pulsa «Simular procesamiento
+masivo de lotes». Se generan 3.000 registros y se validan con `compute` en un
+isolate en plataformas nativas; 30 registros inválidos se descartan. Los 2.970
+válidos se incorporan en bloques a un flujo en memoria, con pausas para observar
+el progreso y desplazarse por la lista. Son datos ficticios: no se guardan en
+Drift ni modifican el inventario real. Al salir se cierra el flujo y se detiene
+la incorporación; el cálculo ya iniciado puede terminar en segundo plano.
+La fluidez real debe medirse con Flutter DevTools en el dispositivo de prueba.
+
+Para comprobar los controles, pulsa «Simular timeout de red» y después
+«Reintentar»: ambos son operaciones ficticias y no contactan un servidor.
+La simulación descarta los registros inválidos y muestra su cantidad. Para
+comprobar el ciclo de vida, vuelve atrás mientras avanza el lote o la prueba
+de red y revisa la consola. El flujo se cierra al salir; el cálculo de
+`compute` ya iniciado puede terminar, pero su resultado no se publica.
+
+La pantalla de animales muestra el contador «Animales encontrados», calculado
+con la misma lista observada que se presenta en pantalla. El contador refleja
+solo animales activos que coinciden con la búsqueda y cambia automáticamente
+cuando Drift emite altas, ediciones o bajas, sin recargar manualmente.
+
 La vista de animales observa `AnimalesState` y envía `CargarAnimales` y
 `BuscarAnimales`. Para registrar o editar se abre un formulario con estado y
 eventos propios en `formulario_animal_view_model.dart`; este valida los datos y

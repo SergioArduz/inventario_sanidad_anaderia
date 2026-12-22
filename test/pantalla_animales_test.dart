@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:drift/native.dart';
+import 'package:inventario_sanidad_anaderia/data/local/database/base_de_datos.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inventario_sanidad_anaderia/main.dart';
+import 'package:inventario_sanidad_anaderia/data/sync/sincronizacion_automatica.dart';
 import 'package:inventario_sanidad_anaderia/domain/models/modelos_ganaderos.dart';
 import 'package:inventario_sanidad_anaderia/presentation/animales/animales_view_model.dart';
 
@@ -31,18 +35,36 @@ class RepositorioPantalla extends RepositorioFalso {
 }
 
 void main() {
+  setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.windows);
+  tearDown(() => debugDefaultTargetPlatformOverride = null);
   testWidgets('lista y contador reaccionan a altas, búsqueda y bajas', (
     tester,
   ) async {
     final repo = RepositorioFalso();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [repositorioAnimalesProvider.overrideWithValue(repo)],
+        overrides: [
+          sincronizacionAutomaticaProvider.overrideWith((ref) {
+            final servicio = SincronizacionAutomatica(
+              ref.read(baseDeDatosProvider),
+              conexion: const Stream.empty(),
+            );
+            ref.onDispose(servicio.dispose);
+            return servicio;
+          }),
+          repositorioAnimalesProvider.overrideWithValue(repo),
+          baseDeDatosProvider.overrideWith((ref) {
+            final db = BaseDeDatos(NativeDatabase.memory());
+            ref.onDispose(db.close);
+            return db;
+          }),
+        ],
         child: const MainApp(),
       ),
     );
     await tester.tap(find.text('Ver animales'));
     await tester.pumpAndSettle();
+    expect(find.text('Sincronizar animales'), findsNothing);
     expect(find.text('Animales encontrados: 0'), findsOneWidget);
 
     Animal animal(String id, String nombre) => Animal(
@@ -70,17 +92,28 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Animales encontrados: 1'), findsOneWidget);
-    expect(find.descendant(of: find.byType(Card), matching: find.text('Luna')), findsOneWidget);
-    expect(find.descendant(of: find.byType(Card), matching: find.text('Sol')), findsNothing);
+    expect(
+      find.descendant(of: find.byType(Card), matching: find.text('Luna')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(Card), matching: find.text('Sol')),
+      findsNothing,
+    );
 
     repo.bajas.add('1');
     repo.cambios.add(null);
     await tester.pumpAndSettle();
     expect(find.text('Animales encontrados: 0'), findsOneWidget);
-    expect(find.descendant(of: find.byType(Card), matching: find.text('Luna')), findsNothing);
+    expect(
+      find.descendant(of: find.byType(Card), matching: find.text('Luna')),
+      findsNothing,
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
     await repo.cambios.close();
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('navega y busca por código, nombre y arete', (tester) async {
@@ -100,7 +133,22 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [repositorioAnimalesProvider.overrideWithValue(repo)],
+        overrides: [
+          sincronizacionAutomaticaProvider.overrideWith((ref) {
+            final servicio = SincronizacionAutomatica(
+              ref.read(baseDeDatosProvider),
+              conexion: const Stream.empty(),
+            );
+            ref.onDispose(servicio.dispose);
+            return servicio;
+          }),
+          repositorioAnimalesProvider.overrideWithValue(repo),
+          baseDeDatosProvider.overrideWith((ref) {
+            final db = BaseDeDatos(NativeDatabase.memory());
+            ref.onDispose(db.close);
+            return db;
+          }),
+        ],
         child: const MainApp(),
       ),
     );
@@ -149,14 +197,31 @@ void main() {
       findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
     await repo.cambios.close();
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('muestra estado vacío y error con reintento', (tester) async {
     final repo = RepositorioPantalla();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [repositorioAnimalesProvider.overrideWithValue(repo)],
+        overrides: [
+          sincronizacionAutomaticaProvider.overrideWith((ref) {
+            final servicio = SincronizacionAutomatica(
+              ref.read(baseDeDatosProvider),
+              conexion: const Stream.empty(),
+            );
+            ref.onDispose(servicio.dispose);
+            return servicio;
+          }),
+          repositorioAnimalesProvider.overrideWithValue(repo),
+          baseDeDatosProvider.overrideWith((ref) {
+            final db = BaseDeDatos(NativeDatabase.memory());
+            ref.onDispose(db.close);
+            return db;
+          }),
+        ],
         child: const MainApp(),
       ),
     );
@@ -200,6 +265,8 @@ void main() {
       findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
     await repo.cambios.close();
+    debugDefaultTargetPlatformOverride = null;
   });
 }

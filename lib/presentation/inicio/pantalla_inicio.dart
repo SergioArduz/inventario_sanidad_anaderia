@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../configuracion/pantalla_configuracion.dart';
+import '../configuracion/pantalla_acceso_servidor.dart';
 
 class PantallaInicio extends StatelessWidget {
   const PantallaInicio({super.key});
@@ -31,6 +32,17 @@ class PantallaInicio extends StatelessWidget {
           ),
           icon: const Icon(Icons.person_outline),
           label: const Text('Fincas y responsables'),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 56)),
+        ),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const PantallaAccesoServidor(),
+            ),
+          ),
+          icon: const Icon(Icons.cloud_outlined),
+          label: const Text('Configurar acceso al servidor'),
           style: OutlinedButton.styleFrom(minimumSize: const Size(48, 56)),
         ),
         const SizedBox(height: 16),

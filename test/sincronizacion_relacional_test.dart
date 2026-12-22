@@ -238,8 +238,15 @@ void main() {
       (jsonDecode(conflicto.read<String>('copia_remota')) as Map)['nombre'],
       'Luna',
     );
-    final historialRemoto = await a.customSelect('SELECT movimientos FROM historial_remoto_conflicto').getSingle();
-    expect((jsonDecode(historialRemoto.read<String>('movimientos')) as List).single['id_animal'], animal.idAnimal);
+    final historialRemoto = await a
+        .customSelect('SELECT movimientos FROM historial_remoto_conflicto')
+        .getSingle();
+    expect(
+      (jsonDecode(
+        historialRemoto.read<String>('movimientos'),
+      ) as List).single['id_animal'],
+      animal.idAnimal,
+    );
     await (a.update(
       a.animales,
     )..where((e) => e.idAnimal.equals(animal.idAnimal))).write(
@@ -296,11 +303,12 @@ void main() {
         try {
           final salida = await cliente.postUrl(Uri.parse('$url/push'));
           salida.headers.contentType = ContentType.json;
-          if (token.isNotEmpty)
+          if (token.isNotEmpty) {
             salida.headers.set(
               HttpHeaders.authorizationHeader,
               'Bearer $token',
             );
+          }
           await salida.addStream(peticion);
           final respuesta = await salida.close();
           await respuesta.drain<void>();

@@ -85,6 +85,8 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Registrar baja'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Registrar baja'));
       await avanzar(tester);
       expect(find.text('Confirmar baja'), findsNWidgets(2));
@@ -98,6 +100,8 @@ void main() {
         c.read(animalesViewModelProvider).animalPendienteDeEliminar,
         isNull,
       );
+      await tester.ensureVisible(find.text('Registrar baja'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Registrar baja'));
       await avanzar(tester);
       await tester.tap(find.text('Motivo *'));

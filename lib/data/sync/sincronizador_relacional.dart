@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
 import '../local/database/base_de_datos.dart';
@@ -184,7 +185,36 @@ class SincronizadorRelacional {
         : <String>{};
     for (final entrada in esquema.entries) {
       final (id, campos) = entrada.value;
-      final filas = await bd.customSelect('SELECT * FROM ${entrada.key}').get();
+      final condicion = finca == null
+          ? null
+          : switch (entrada.key) {
+              'fincas' => 'id_finca = ?',
+              'asignaciones_finca' => 'id_finca = ?',
+              'animales' => 'id_finca_actual = ?',
+              'movimientos_inventario' => 'id_animal IN (SELECT id_animal FROM animales WHERE id_finca_actual = ?)',
+              'eventos_reproductivos' ||
+              'jornadas_sanitarias' ||
+              'ordenos' => 'id_finca = ?',
+              'atenciones_animal' => 'id_jornada IN (SELECT id_jornada FROM jornadas_sanitarias WHERE id_finca = ?)',
+              'evidencias_fotograficas' =>
+                'id_animal IN (SELECT id_animal FROM animales WHERE id_finca_actual = ?) '
+                    'OR id_atencion IN (SELECT a.id_atencion FROM atenciones_animal a '
+                    'JOIN jornadas_sanitarias j ON j.id_jornada = a.id_jornada WHERE j.id_finca = ?)',
+              _ => null,
+            };
+      final variables = condicion == null
+          ? <Variable>[]
+          : [
+              Variable.withString(finca!.trim()),
+              if (entrada.key == 'evidencias_fotograficas')
+                Variable.withString(finca!.trim()),
+            ];
+      final filas = await bd
+          .customSelect(
+            'SELECT * FROM ${entrada.key}${condicion == null ? '' : ' WHERE $condicion'}',
+            variables: variables,
+          )
+          .get();
       final items = <Map<String, Object?>>[];
       for (final fila in filas) {
         final raw = fila.data;
@@ -350,7 +380,15 @@ class SincronizadorRelacional {
         'Indica el UUID de la finca que te asignaron.',
       );
     }
-    final cliente = HttpClient()
+    SecurityContext? contexto;
+    if (const bool.fromEnvironment('DEMO_LOCAL') &&
+        base.scheme == 'https' &&
+        base.host == 'localhost') {
+      contexto = SecurityContext();
+      final certificado = await rootBundle.load('assets/demo_local_cert.pem');
+      contexto.setTrustedCertificatesBytes(certificado.buffer.asUint8List());
+    }
+    final cliente = HttpClient(context: contexto)
       ..connectionTimeout = const Duration(seconds: 8);
     try {
       final escribir = finca == null || await _vincularAmbito(cliente, base);
@@ -370,6 +408,10 @@ class SincronizadorRelacional {
       final enviados = !escribir
           ? <String, List<Map<String, Object?>>>{}
           : await bd.transaction(() => _instantanea(soloPendientes: true));
+      final catalogosLocales = {
+        for (final tabla in ['fincas', 'usuarios', 'asignaciones_finca'])
+          tabla: enviados[tabla] ?? <Map<String, Object?>>[],
+      };
       if (finca != null) {
         enviados.remove('fincas');
         enviados.remove('usuarios');
@@ -419,6 +461,47 @@ class SincronizadorRelacional {
         remoto[tabla] = lista
             .map((e) => Map<String, Object?>.from(e as Map))
             .toList();
+      }
+      if (finca != null &&
+          catalogosLocales.values.any((filas) => filas.isNotEmpty)) {
+        await bd.transaction(() async {
+          final actuales = await _instantanea();
+          for (final entrada in catalogosLocales.entries) {
+            final tabla = entrada.key;
+            final (idCol, _) = esquema[tabla]!;
+            final locales = {
+              for (final fila in actuales[tabla]!) fila['id']: fila,
+            };
+            final centrales = {
+              for (final fila in remoto[tabla]!) fila['id']: fila,
+            };
+            for (final anterior in entrada.value) {
+              final id = anterior['id'];
+              final local = locales[id];
+              final central = centrales[id];
+              if (id is! String ||
+                  local == null ||
+                  central == null ||
+                  !_iguales(anterior, local) ||
+                  !_iguales(local, central, omitirFecha: true) ||
+                  central['updated_at_ms'] is! int ||
+                  (central['updated_at_ms'] as int) <= 0) {
+                continue;
+              }
+              await bd.customUpdate(
+                'UPDATE $tabla SET estado_sync = ?, fecha_actualizacion = ? WHERE $idCol = ? AND estado_sync <> \'sincronizado\'',
+                variables: [
+                  Variable.withString('sincronizado'),
+                  Variable.withInt((central['updated_at_ms'] as int) * 1000),
+                  Variable.withString(id),
+                ],
+                updates: {
+                  bd.allTables.firstWhere((t) => t.actualTableName == tabla),
+                },
+              );
+            }
+          }
+        });
       }
       final fotos = <String, String>{};
       for (final foto in remoto['evidencias_fotograficas']!) {

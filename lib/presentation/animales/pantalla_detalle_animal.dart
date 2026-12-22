@@ -5,6 +5,7 @@ import 'animal_presentacion.dart';
 import 'animales_view_model.dart';
 import 'detalle_animal_view_model.dart';
 import 'formulario_animal_view_model.dart' show fechaParaCampo;
+import 'pantalla_registro_sanitario.dart';
 
 class PantallaDetalleAnimal extends ConsumerStatefulWidget {
   const PantallaDetalleAnimal({super.key, required this.animal});
@@ -104,6 +105,13 @@ class _PantallaDetalleAnimalState extends ConsumerState<PantallaDetalleAnimal> {
                       registros: seccion.value,
                     ),
                 const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: !coincide || lista.cargando ? null : () async {
+                    final guardado = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => PantallaRegistroSanitario(animal: a)));
+                    if (guardado == true && context.mounted) vm.onEvent(AbrirDetalleAnimal(a));
+                  },
+                  child: const Text('Registrar atención sanitaria'),
+                ),
                 OutlinedButton(
                   onPressed: !coincide || lista.cargando
                       ? null

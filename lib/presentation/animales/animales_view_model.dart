@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/local/database/base_de_datos.dart';
+import '../../data/recordatorios/recordatorios_sanitarios.dart';
 import '../../data/local/repositorios/repositorio_animales_drift.dart';
 import '../../domain/models/modelos_ganaderos.dart';
 import '../../domain/repositorios/error_repositorio.dart';
@@ -15,6 +16,14 @@ final baseDeDatosProvider = Provider<BaseDeDatos>((ref) {
   final base = BaseDeDatos.local();
   ref.onDispose(() => unawaited(base.close()));
   return base;
+});
+
+final recordatoriosSanitariosProvider = Provider<RecordatoriosSanitarios>((
+  ref,
+) {
+  final servicio = RecordatoriosSanitarios(ref.watch(baseDeDatosProvider));
+  ref.onDispose(() => unawaited(servicio.dispose()));
+  return servicio;
 });
 
 final repositorioAnimalesProvider = Provider<RepositorioAnimales>(

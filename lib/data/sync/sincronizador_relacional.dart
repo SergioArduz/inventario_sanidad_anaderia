@@ -123,19 +123,51 @@ class SincronizadorRelacional {
     'fecha_captura',
   };
 
-  Future<Map<String, List<Map<String, Object?>>>> _instantanea() async {
+  Future<Map<String, List<Map<String, Object?>>>> _instantanea({
+    bool soloPendientes = false,
+  }) async {
     final resultado = <String, List<Map<String, Object?>>>{};
+    final conMovimientosPendientes = soloPendientes
+        ? (await bd
+                  .customSelect(
+                    "SELECT DISTINCT id_animal FROM movimientos_inventario WHERE estado_sync <> 'sincronizado'",
+                  )
+                  .get())
+              .map((r) => r.read<String>('id_animal'))
+              .toSet()
+        : <String>{};
     for (final entrada in esquema.entries) {
       final (id, campos) = entrada.value;
       final filas = await bd.customSelect('SELECT * FROM ${entrada.key}').get();
       final items = <Map<String, Object?>>[];
       for (final fila in filas) {
         final raw = fila.data;
+        if (soloPendientes &&
+            entrada.key == 'animales' &&
+            raw['estado_sync'] == 'sincronizado' &&
+            !conMovimientosPendientes.contains(raw[id])) {
+          continue;
+        }
+        if (soloPendientes &&
+            entrada.key == 'movimientos_inventario' &&
+            raw['estado_sync'] == 'sincronizado') {
+          continue;
+        }
+        if (soloPendientes &&
+            entrada.key == 'animales' &&
+            raw['estado_sync'] == 'enConflicto') {
+          throw const FormatException(
+            'Revisa las fichas con conflictos antes de sincronizar.',
+          );
+        }
         final item = <String, Object?>{
           'id': raw[id],
           'updated_at_ms': (raw['fecha_actualizacion'] as int) ~/ 1000,
           'is_deleted': raw['fecha_eliminacion'] != null,
         };
+        if (entrada.key == 'animales') {
+          item['version_base'] = raw['version_servidor'];
+        }
         for (final campo in campos) {
           final valor = raw[campo];
           item[fechas.contains(campo)
@@ -171,8 +203,93 @@ class SincronizadorRelacional {
     return resultado;
   }
 
-  bool _iguales(Map<String, Object?> a, Map<String, Object?> b) =>
-      a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+  bool _iguales(
+    Map<String, Object?> a,
+    Map<String, Object?> b, {
+    bool omitirFecha = false,
+  }) => a.entries
+      .where(
+        (e) =>
+            e.key != 'version_base' &&
+            e.key != 'version' &&
+            (!omitirFecha || e.key != 'updated_at_ms'),
+      )
+      .every((e) => b[e.key] == e.value);
+
+  Future<void> _descargarConflictos(
+    HttpClient cliente,
+    Uri base,
+    Set<String> ids,
+  ) async {
+    final pull = await cliente
+        .getUrl(Uri.parse('$base/pull'))
+        .timeout(const Duration(seconds: 10));
+    if (token.isNotEmpty) {
+      pull.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    }
+    final respuesta = await pull.close().timeout(const Duration(seconds: 15));
+    if (respuesta.statusCode != 200) {
+      throw HttpException('API: ${respuesta.statusCode}');
+    }
+    final texto = await respuesta
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 15));
+    final datos = jsonDecode(texto) as Map<String, dynamic>;
+    await bd.transaction(() async {
+      for (final remoto
+          in (datos['animales'] as List).cast<Map<String, dynamic>>()) {
+        final id = remoto['id'];
+        final version = remoto['version'];
+        if (id is! String || version is! int) {
+          throw const FormatException('Versión remota inválida.');
+        }
+        if (!ids.contains(id)) continue;
+        final movimientos = (datos['movimientos_inventario'] as List)
+            .cast<Map<String, dynamic>>()
+            .where((m) => m['id_animal'] == id)
+            .toList();
+        final idsFincas = {
+          remoto['id_finca_actual'],
+          for (final m in movimientos) ...[
+            m['id_finca_origen'],
+            m['id_finca_destino'],
+          ],
+        };
+        final idsUsuarios = {
+          for (final m in movimientos) m['id_usuario_responsable'],
+        };
+        await bd.customStatement(
+          'INSERT OR REPLACE INTO conflictos_animales (id_animal, version_remota, copia_remota, creada_en) VALUES (?, ?, ?, ?)',
+          [
+            id,
+            version,
+            jsonEncode(remoto),
+            DateTime.now().toUtc().microsecondsSinceEpoch,
+          ],
+        );
+        await bd.customStatement(
+          'INSERT OR REPLACE INTO historial_remoto_conflicto (id_animal, movimientos, fincas, usuarios) VALUES (?, ?, ?, ?)',
+          [
+            id,
+            jsonEncode(movimientos),
+            jsonEncode(
+              (datos['fincas'] as List)
+                  .where((f) => idsFincas.contains(f['id']))
+                  .toList(),
+            ),
+            jsonEncode(
+              (datos['usuarios'] as List)
+                  .where((u) => idsUsuarios.contains(u['id']))
+                  .toList(),
+            ),
+          ],
+        );
+        await (bd.update(bd.animales)..where((a) => a.idAnimal.equals(id)))
+            .write(const AnimalesCompanion(estadoSync: Value('enConflicto')));
+      }
+    });
+  }
 
   Future<int> sincronizar() async {
     final base = Uri.parse(url.trim().replaceFirst(RegExp(r'/+$'), ''));
@@ -182,7 +299,28 @@ class SincronizadorRelacional {
     if (kReleaseMode && base.scheme != 'https') {
       throw const FormatException('La sincronización requiere HTTPS.');
     }
-    final enviados = await bd.transaction(_instantanea);
+    final abiertos = await bd
+        .customSelect('SELECT id_animal FROM conflictos_animales')
+        .get();
+    if (abiertos.isNotEmpty) {
+      final cliente = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 8);
+      try {
+        await _descargarConflictos(
+          cliente,
+          base,
+          abiertos.map((r) => r.read<String>('id_animal')).toSet(),
+        );
+      } finally {
+        cliente.close(force: true);
+      }
+      throw const FormatException(
+        'Revisa las fichas con conflictos antes de sincronizar.',
+      );
+    }
+    final enviados = await bd.transaction(
+      () => _instantanea(soloPendientes: true),
+    );
     final cliente = HttpClient()
       ..connectionTimeout = const Duration(seconds: 8);
     try {
@@ -199,6 +337,18 @@ class SincronizadorRelacional {
           .transform(utf8.decoder)
           .join()
           .timeout(const Duration(seconds: 15));
+      if (respuesta.statusCode == 409) {
+        final error = jsonDecode(texto);
+        if (error is! Map ||
+            error['codigo'] != 'conflicto_animal' ||
+            error['id'] is! String) {
+          throw HttpException('Conflicto desconocido en la API.');
+        }
+        await _descargarConflictos(cliente, base, {error['id'] as String});
+        throw const FormatException(
+          'Hay cambios en conflicto. Revisa las fichas señaladas antes de sincronizar.',
+        );
+      }
       if (respuesta.statusCode != 200) {
         throw HttpException('API: ${respuesta.statusCode}');
       }
@@ -256,9 +406,7 @@ class SincronizadorRelacional {
         );
         await directorio.create(recursive: true);
         final version = await directorio.createTemp('${id}_$ms-');
-        final archivo = File(
-          '${version.path}${Platform.pathSeparator}foto',
-        );
+        final archivo = File('${version.path}${Platform.pathSeparator}foto');
         await archivo.writeAsBytes(bytes, flush: true);
         fotos[id] = archivo.path;
       }
@@ -266,10 +414,12 @@ class SincronizadorRelacional {
         await aplicarLoteRelacional(bd, remoto, rutasFotos: fotos);
       } finally {
         for (final entrada in fotos.entries) {
-          final fila = await bd.customSelect(
-            'SELECT ruta_local FROM evidencias_fotograficas WHERE id_evidencia = ?',
-            variables: [Variable.withString(entrada.key)],
-          ).getSingleOrNull();
+          final fila = await bd
+              .customSelect(
+                'SELECT ruta_local FROM evidencias_fotograficas WHERE id_evidencia = ?',
+                variables: [Variable.withString(entrada.key)],
+              )
+              .getSingleOrNull();
           if (fila?.readNullable<String>('ruta_local') != entrada.value) {
             final archivo = File(entrada.value);
             if (await archivo.exists()) await archivo.delete();
@@ -293,11 +443,26 @@ class SincronizadorRelacional {
                 a != null &&
                 b != null &&
                 _iguales(enviado, a) &&
-                _iguales(enviado, b)) {
+                _iguales(
+                  enviado,
+                  b,
+                  omitirFecha: tabla == 'movimientos_inventario',
+                )) {
+              if (tabla == 'animales' && b['version'] is! int) {
+                throw const FormatException('Falta la versión del animal.');
+              }
               await bd.customUpdate(
-                'UPDATE $tabla SET estado_sync = ? WHERE $idCol = ?',
+                tabla == 'animales'
+                    ? 'UPDATE $tabla SET estado_sync = ?, version_servidor = ? WHERE $idCol = ?'
+                    : tabla == 'movimientos_inventario'
+                    ? 'UPDATE $tabla SET estado_sync = ?, fecha_actualizacion = ? WHERE $idCol = ?'
+                    : 'UPDATE $tabla SET estado_sync = ? WHERE $idCol = ?',
                 variables: [
                   Variable.withString('sincronizado'),
+                  if (tabla == 'animales')
+                    Variable.withInt(b['version'] as int),
+                  if (tabla == 'movimientos_inventario')
+                    Variable.withInt((b['updated_at_ms'] as int) * 1000),
                   Variable.withString(id),
                 ],
                 updates: {

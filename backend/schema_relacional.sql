@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS sync_asignaciones_finca (
 
 CREATE TABLE IF NOT EXISTS sync_animales (
   id uuid PRIMARY KEY,
+  version bigint NOT NULL DEFAULT 1,
   id_finca_actual uuid NOT NULL REFERENCES sync_fincas(id) DEFERRABLE INITIALLY DEFERRED,
   id_parto_origen uuid,
   codigo_interno text NOT NULL UNIQUE,

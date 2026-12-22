@@ -8,6 +8,11 @@ using NpgsqlTypes;
 
 namespace OfflineAnimales;
 
+public sealed class ConflictoAnimalException(Guid id) : Exception("El animal cambió en el servidor.")
+{
+    public Guid Id { get; } = id;
+}
+
 public interface IConsultaRelacional
 {
     Task<Dictionary<string, List<Dictionary<string, object?>>>> ObtenerInstantanea(CancellationToken cancelacion);
@@ -38,6 +43,8 @@ public sealed class ConsultaRelacional(GanadoContext db) : IConsultaRelacional
     {
         if (lote.Keys.Any(k => !Columnas.ContainsKey(k))) throw new ArgumentException("Entidad desconocida.");
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancelacion);
+        var versiones = new Dictionary<Guid, (long? Base, long? Anterior)>();
+        var historialesModificados = new HashSet<Guid>();
         foreach (var tabla in Tablas)
         {
             if (!lote.TryGetValue(tabla, out var filas)) continue;
@@ -45,7 +52,8 @@ public sealed class ConsultaRelacional(GanadoContext db) : IConsultaRelacional
             var ids = new HashSet<Guid>();
             foreach (var fila in filas)
             {
-                if (fila.Count != columnas.Length || columnas.Any(c => !fila.ContainsKey(c)) ||
+                if (fila.Count != columnas.Length + (tabla == "animales" ? 1 : 0) || columnas.Any(c => !fila.ContainsKey(c)) ||
+                    (tabla == "animales" && (!fila.TryGetValue("version_base", out var versionBase) || (versionBase.ValueKind != JsonValueKind.Null && (versionBase.ValueKind != JsonValueKind.Number || !versionBase.TryGetInt64(out _))))) ||
                     !Guid.TryParse(fila["id"].ToString(), out var id) || id == Guid.Empty || !ids.Add(id))
                     throw new ArgumentException("Campos inválidos o identificador duplicado.");
                 if (tabla == "evidencias_fotograficas" && !fila["is_deleted"].GetBoolean())
@@ -62,6 +70,29 @@ public sealed class ConsultaRelacional(GanadoContext db) : IConsultaRelacional
                 var parametros = string.Join(",", columnas.Select(c => "@" + c));
                 var actualizaciones = string.Join(",", columnas.Where(c => c != "id").Select(c => $"{c}=EXCLUDED.{c}"));
                 cmd.CommandText = $"INSERT INTO sync_{tabla} ({nombres}) VALUES ({parametros}) ON CONFLICT (id) DO UPDATE SET {actualizaciones} WHERE sync_{tabla}.updated_at_ms < EXCLUDED.updated_at_ms";
+                if (tabla == "animales")
+                {
+                    await using var consultarVersion = (NpgsqlCommand)db.Database.GetDbConnection().CreateCommand();
+                    consultarVersion.Transaction = cmd.Transaction;
+                    consultarVersion.CommandText = "SELECT version FROM sync_animales WHERE id = @id";
+                    consultarVersion.Parameters.AddWithValue("id", id);
+                    var anterior = (long?)await consultarVersion.ExecuteScalarAsync(cancelacion);
+                    var baseVersion = fila["version_base"];
+                    versiones[id] = (baseVersion.ValueKind == JsonValueKind.Null ? null : baseVersion.GetInt64(), anterior);
+                    var datos = columnas.Where(c => c != "id" && c != "updated_at_ms").ToArray();
+                    var iguales = string.Join(" AND ", datos.Select(c => $"sync_animales.{c} IS NOT DISTINCT FROM EXCLUDED.{c}"));
+                    cmd.CommandText = $"INSERT INTO sync_animales ({nombres}) VALUES ({parametros}) ON CONFLICT (id) DO UPDATE SET {actualizaciones}, version = CASE WHEN {iguales} THEN sync_animales.version ELSE sync_animales.version + 1 END WHERE ({iguales}) OR sync_animales.version = @version_base";
+                    cmd.Parameters.AddWithValue("version_base", NpgsqlDbType.Bigint, baseVersion.ValueKind == JsonValueKind.Null ? DBNull.Value : baseVersion.GetInt64());
+                }
+                if (tabla == "movimientos_inventario")
+                {
+                    var distintos = string.Join(" OR ", columnas.Where(c => c != "id" && c != "updated_at_ms")
+                        .Select(c => $"sync_movimientos_inventario.{c} IS DISTINCT FROM EXCLUDED.{c}"));
+                    var cambiosMovimiento = string.Join(",", columnas.Where(c => c != "id").Select(c => c == "updated_at_ms"
+                        ? "updated_at_ms=GREATEST(EXCLUDED.updated_at_ms, sync_movimientos_inventario.updated_at_ms + 1)"
+                        : $"{c}=EXCLUDED.{c}"));
+                    cmd.CommandText = $"INSERT INTO sync_movimientos_inventario ({nombres}) VALUES ({parametros}) ON CONFLICT (id) DO UPDATE SET {cambiosMovimiento} WHERE {distintos}";
+                }
                 foreach (var col in columnas)
                 {
                     var valor = fila[col];
@@ -77,8 +108,28 @@ public sealed class ConsultaRelacional(GanadoContext db) : IConsultaRelacional
                     };
                     cmd.Parameters.AddWithValue(col, tipo, dato ?? DBNull.Value);
                 }
-                await cmd.ExecuteNonQueryAsync(cancelacion);
+                var modificados = await cmd.ExecuteNonQueryAsync(cancelacion);
+                if (tabla == "animales" && modificados == 0)
+                    throw new ConflictoAnimalException(id);
+                if (tabla == "movimientos_inventario" && modificados != 0)
+                {
+                    var idAnimal = Guid.Parse(fila["id_animal"].GetString()!);
+                    if (!versiones.TryGetValue(idAnimal, out var version))
+                        throw new ArgumentException("Envía la ficha y su versión junto con sus movimientos.");
+                    if (version.Base != version.Anterior)
+                        throw new ConflictoAnimalException(idAnimal);
+                    historialesModificados.Add(idAnimal);
+                }
             }
+        }
+        foreach (var id in historialesModificados)
+        {
+            if (versiones[id].Anterior is null) continue;
+            await using var versionar = (NpgsqlCommand)db.Database.GetDbConnection().CreateCommand();
+            versionar.Transaction = (NpgsqlTransaction)tx.GetDbTransaction();
+            versionar.CommandText = "UPDATE sync_animales SET version = version + 1 WHERE id = @id";
+            versionar.Parameters.AddWithValue("id", id);
+            await versionar.ExecuteNonQueryAsync(cancelacion);
         }
         await using (var validar = db.Database.GetDbConnection().CreateCommand())
         {
@@ -175,7 +226,12 @@ public sealed class ConsultaRelacionalController(IConsultaRelacional consulta) :
     [HttpPost("push")]
     public async Task<IActionResult> Push([FromBody] Dictionary<string, List<Dictionary<string, JsonElement>>> lote, CancellationToken cancelacion)
     {
-        try { await consulta.Enviar(lote, cancelacion); return Ok(await consulta.ObtenerInstantanea(cancelacion)); }
-        catch (ArgumentException e) { return Conflict(new { error = e.Message }); }
+        for (var intento = 0; ; intento++)
+        {
+            try { await consulta.Enviar(lote, cancelacion); return Ok(await consulta.ObtenerInstantanea(cancelacion)); }
+            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.SerializationFailure && intento < 2) { }
+            catch (ConflictoAnimalException e) { return Conflict(new { codigo = "conflicto_animal", id = e.Id, error = e.Message }); }
+            catch (ArgumentException e) { return BadRequest(new { error = e.Message }); }
+        }
     }
 }

@@ -1,5 +1,13 @@
 # Inventario y sanidad ganadera
 
+## Conflictos de edición de animales
+
+Antes de actualizar una API que ya tenga datos, ejecutar `backend/migrar_version_animales.sql` sobre PostgreSQL. Las instalaciones nuevas obtienen la columna de versión desde `backend/schema_relacional.sql`. Actualizar la API antes de los clientes: la API actual exige el campo de versión y rechaza solicitudes relacionales antiguas que carezcan de él.
+
+SQLite migra a la versión 7 sin borrar las fichas ni los cambios pendientes. Cuando aparece un conflicto, la pantalla permite elegir el origen de cada campo editable. La fecha de nacimiento, su precisión y el parto se eligen juntos. Si los movimientos difieren, se elige un historial completo y de él salen la finca y la baja. El dispositivo archiva ambas fichas y secuencias, conserva el ingreso y las actividades compatibles y anula los movimientos descartados que ya había recibido el servidor. Si la secuencia elegida contradice una actividad, la operación se revierte y el conflicto sigue abierto. La ficha combinada queda pendiente hasta sincronizar con la API.
+
+`pwsh -NoProfile -File backend/test_dos_dispositivos.ps1` ejecuta las pruebas con PostgreSQL temporal. Las pruebas de interfaz usan dos bases SQLite independientes y verifican que la ficha combinada y el historial elegido se reciben en el segundo cliente. Compilar antes con `dotnet build backend/Backend.csproj`.
+
 Aplicación Flutter para registrar el inventario y las actividades sanitarias
 del ganado bovino. La capa de datos del Paso 1 utiliza Drift y SQLite para
 guardar información localmente.

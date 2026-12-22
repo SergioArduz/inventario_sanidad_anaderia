@@ -36,7 +36,7 @@ try {
   if (-not $esquemaApi.paths.'/api/sync/relacional/push'.post -or -not $esquemaApi.paths.'/api/sync/relacional/pull'.get) { throw 'Faltan los endpoints de sincronización en Swagger.' }
   Write-Output 'Swagger UI y especificación OpenAPI: OK.'
   Push-Location $raiz
-  try { & 'C:/Users/sergi/flutter/bin/flutter.bat' test --no-pub test/sincronizacion_relacional_test.dart; if ($LASTEXITCODE -ne 0) { throw 'Falló la prueba entre bases.' } } finally { Pop-Location }
+  try { & 'C:/Users/sergi/flutter/bin/flutter.bat' test --no-pub --concurrency=1 test/sincronizacion_relacional_test.dart test/conflicto_pantalla_postgres_test.dart; if ($LASTEXITCODE -ne 0) { throw 'Falló la prueba entre bases o de la pantalla.' } } finally { Pop-Location }
 } finally {
   if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id -Force }
   if (Test-Path -LiteralPath (Join-Path $temporal 'postmaster.pid')) { & "$pgBin/pg_ctl.exe" -D $temporal -m fast -w stop }

@@ -28,21 +28,61 @@ class BaseDeDatos extends _$BaseDeDatos {
   BaseDeDatos.local() : this(driftDatabase(name: 'inventario_ganadero'));
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => transaction(() async {
       await m.createAll();
       await _crearMetadatosRelacionales();
+      await _crearConflictosAnimales();
+      await _crearHistorialRemotoConflicto();
+      await _crearArchivoMovimientosConflicto();
     }),
     onUpgrade: (m, desde, hasta) async {
       if (desde < 2) await _crearMetadatosRelacionales();
       if (desde < 3) await _crearMetadatosActividades();
       if (desde < 4) await _crearMetadatosEvidencias();
+      if (desde < 5) await _crearConflictosAnimales();
+      if (desde < 6) await _crearHistorialRemotoConflicto();
+      if (desde < 7) await _crearArchivoMovimientosConflicto();
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
+
+  Future<void> _crearArchivoMovimientosConflicto() async {
+    await customStatement('''CREATE TABLE archivo_movimientos_conflicto (
+      id_historial INTEGER PRIMARY KEY REFERENCES historial_conflictos_animales(id),
+      movimientos_locales TEXT NOT NULL,
+      instantanea_remota TEXT
+    )''');
+  }
+
+  Future<void> _crearHistorialRemotoConflicto() async {
+    await customStatement('''CREATE TABLE historial_remoto_conflicto (
+      id_animal TEXT PRIMARY KEY REFERENCES conflictos_animales(id_animal) ON DELETE CASCADE,
+      movimientos TEXT NOT NULL,
+      fincas TEXT NOT NULL,
+      usuarios TEXT NOT NULL
+    )''');
+  }
+
+  Future<void> _crearConflictosAnimales() async {
+    await customStatement('''CREATE TABLE conflictos_animales (
+      id_animal TEXT PRIMARY KEY REFERENCES animales(id_animal),
+      version_remota INTEGER NOT NULL,
+      copia_remota TEXT NOT NULL,
+      creada_en INTEGER NOT NULL
+    )''');
+    await customStatement('''CREATE TABLE historial_conflictos_animales (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      id_animal TEXT NOT NULL,
+      copia_local TEXT NOT NULL,
+      copia_remota TEXT NOT NULL,
+      eleccion TEXT NOT NULL,
+      resuelta_en INTEGER NOT NULL
+    )''');
+  }
 
   /// Se conserva el esquema original y su precisión de microsegundos. Esta
   /// tabla auxiliar representa el estado y el instante de intercambio en ms.

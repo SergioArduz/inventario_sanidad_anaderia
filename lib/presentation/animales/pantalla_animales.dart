@@ -1,7 +1,13 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show Variable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/sync/sincronizador_relacional.dart';
+import '../../data/sync/resolver_conflicto_animal.dart';
+import '../../domain/repositorios/error_repositorio.dart';
+import 'dialogo_conflicto_animal.dart';
 import 'animal_presentacion.dart';
 import 'animales_event.dart';
 import 'animales_state.dart';
@@ -23,6 +29,76 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
     'SYNC_URL',
     defaultValue: 'http://10.0.2.2:5050/api/sync/relacional',
   );
+
+  Future<void> _revisarConflicto(AnimalPresentacion animal) async {
+    final bd = ref.read(baseDeDatosProvider);
+    final fila = await bd
+        .customSelect(
+          'SELECT version_remota, copia_remota FROM conflictos_animales WHERE id_animal = ?',
+          variables: [Variable.withString(animal.idAnimal)],
+        )
+        .getSingleOrNull();
+    if (fila == null || !mounted) return;
+    final remoto = Map<String, Object?>.from(
+      jsonDecode(fila.read<String>('copia_remota')) as Map,
+    );
+    final historial = await bd
+        .customSelect(
+          'SELECT movimientos FROM historial_remoto_conflicto WHERE id_animal = ?',
+          variables: [Variable.withString(animal.idAnimal)],
+        )
+        .getSingleOrNull();
+    final locales = await movimientosParaRevision(bd, animal.idAnimal);
+    final remotos = historial == null
+        ? <FilaSync>[]
+        : decodificarFilas(historial.read<String>('movimientos'));
+    final requiereHistorial =
+        remoto['id_finca_actual'] != animal.idFincaActual ||
+        remoto['is_deleted'] != (animal.fechaEliminacion != null) ||
+        (historial != null && difierenMovimientos(locales, remotos));
+    if (!mounted) return;
+    if (requiereHistorial && historial == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sincroniza para recuperar el historial del servidor.'),
+        ),
+      );
+      return;
+    }
+    final decision = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => DialogoConflictoAnimal(
+        animal: animal,
+        remoto: remoto,
+        movimientosLocales: locales,
+        movimientos: remotos,
+        elegirHistorial: requiereHistorial,
+      ),
+    );
+    if (decision == null) return;
+    try {
+      await resolverConflictoAnimal(
+        bd,
+        id: animal.idAnimal,
+        version: fila.read<int>('version_remota'),
+        copiaRemota: fila.read<String>('copia_remota'),
+        fechaLocal: animal.fechaActualizacion,
+        movimientosRevisados: locales,
+        seleccion: decision,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(switch (error) {
+            ErrorRepositorio(:final mensaje) => mensaje,
+            StateError(:final message) => message,
+            _ => 'No se pudo resolver el conflicto. Revisa el historial y vuelve a intentarlo.',
+          }),
+        ),
+      );
+    }
+  }
 
   Future<void> _sincronizar() async {
     final credenciales = await showDialog<(String, String)>(
@@ -49,9 +125,8 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
       );
     } on FormatException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -136,6 +211,7 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
           Expanded(
             child: _ContenidoAnimales(
               estado: estado,
+              revisar: _revisarConflicto,
               verDetalle: (animal) {
                 vm.onEvent(SeleccionarAnimal(animal.idAnimal));
                 Navigator.of(context).push(
@@ -193,8 +269,15 @@ class _DialogoSincronizacionState extends State<_DialogoSincronizacion> {
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        TextField(controller: _controlador, decoration: const InputDecoration(labelText: 'URL de la API')),
-        TextField(controller: _token, obscureText: true, decoration: const InputDecoration(labelText: 'Clave de acceso')),
+        TextField(
+          controller: _controlador,
+          decoration: const InputDecoration(labelText: 'URL de la API'),
+        ),
+        TextField(
+          controller: _token,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'Clave de acceso'),
+        ),
       ],
     ),
     actions: [
@@ -203,7 +286,8 @@ class _DialogoSincronizacionState extends State<_DialogoSincronizacion> {
         child: const Text('Cancelar'),
       ),
       FilledButton(
-        onPressed: () => Navigator.pop(context, (_controlador.text, _token.text)),
+        onPressed: () =>
+            Navigator.pop(context, (_controlador.text, _token.text)),
         child: const Text('Sincronizar'),
       ),
     ],
@@ -216,10 +300,12 @@ class _ContenidoAnimales extends StatelessWidget {
     required this.reintentar,
     required this.editar,
     required this.verDetalle,
+    required this.revisar,
   });
   final AnimalesState estado;
   final VoidCallback reintentar;
   final void Function(AnimalPresentacion) editar;
+  final void Function(AnimalPresentacion) revisar;
   final void Function(AnimalPresentacion) verDetalle;
 
   @override
@@ -267,6 +353,7 @@ class _ContenidoAnimales extends StatelessWidget {
       itemBuilder: (context, index) => _FichaAnimal(
         animal: estado.animales[index],
         editar: () => editar(estado.animales[index]),
+        revisar: () => revisar(estado.animales[index]),
         verDetalle: () => verDetalle(estado.animales[index]),
       ),
     );
@@ -278,9 +365,11 @@ class _FichaAnimal extends StatelessWidget {
     required this.animal,
     required this.editar,
     required this.verDetalle,
+    required this.revisar,
   });
   final AnimalPresentacion animal;
   final VoidCallback editar, verDetalle;
+  final VoidCallback revisar;
 
   @override
   Widget build(BuildContext context) {
@@ -293,9 +382,18 @@ class _FichaAnimal extends StatelessWidget {
         title: Text(
           nombre == null || nombre.isEmpty ? animal.codigoInterno : nombre,
         ),
-        trailing: TextButton(onPressed: editar, child: const Text('Editar')),
+        trailing: TextButton(
+          onPressed: animal.estadoSync == 'enConflicto' ? revisar : editar,
+          child: Text(
+            animal.estadoSync == 'enConflicto' ? 'Revisar' : 'Editar',
+          ),
+        ),
         subtitle: Text(
-          'Código: ${animal.codigoInterno}${arete == null || arete.isEmpty ? '' : ' · Arete: $arete'}\n${animal.estadoSync == 'sincronizado' ? '🟢 Sincronizado' : '🟡 Pendiente'}',
+          'Código: ${animal.codigoInterno}${arete == null || arete.isEmpty ? '' : ' · Arete: $arete'}\n${animal.estadoSync == 'sincronizado'
+              ? '🟢 Sincronizado'
+              : animal.estadoSync == 'enConflicto'
+              ? '⚠️ Requiere revisión'
+              : '🟡 Pendiente'}',
         ),
       ),
     );

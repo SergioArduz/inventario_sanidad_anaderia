@@ -15,12 +15,13 @@ public sealed class ConflictoAnimalException(Guid id) : Exception("El animal cam
 
 public interface IConsultaRelacional
 {
+    Task<bool> PuedeEscribir(CancellationToken cancelacion);
     Task<Dictionary<string, List<Dictionary<string, object?>>>> ObtenerInstantanea(CancellationToken cancelacion);
     Task Enviar(Dictionary<string, List<Dictionary<string, JsonElement>>> lote, CancellationToken cancelacion);
 }
 
 /// Consulta consistente de las seis tablas. No modifica los registros.
-public sealed class ConsultaRelacional(GanadoContext db) : IConsultaRelacional
+public sealed class ConsultaRelacional(GanadoContext db, AmbitoSync ambito) : IConsultaRelacional
 {
     private static readonly string[] Tablas =
     ["fincas", "usuarios", "asignaciones_finca", "animales", "eventos_reproductivos", "movimientos_inventario", "jornadas_sanitarias", "atenciones_animal", "ordenos", "evidencias_fotograficas"];
@@ -43,11 +44,14 @@ public sealed class ConsultaRelacional(GanadoContext db) : IConsultaRelacional
     {
         if (lote.Keys.Any(k => !Columnas.ContainsKey(k))) throw new ArgumentException("Entidad desconocida.");
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancelacion);
+        await ambito.Aplicar(db, tx, Tablas, escritura: true, cancelacion);
         var versiones = new Dictionary<Guid, (long? Base, long? Anterior)>();
         var historialesModificados = new HashSet<Guid>();
         foreach (var tabla in Tablas)
         {
             if (!lote.TryGetValue(tabla, out var filas)) continue;
+            if (filas.Count > 0 && tabla is "fincas" or "usuarios" or "asignaciones_finca")
+                throw new AccesoFincaException();
             var columnas = Columnas[tabla];
             var ids = new HashSet<Guid>();
             foreach (var fila in filas)
@@ -192,13 +196,16 @@ public sealed class ConsultaRelacional(GanadoContext db) : IConsultaRelacional
     public async Task<Dictionary<string, List<Dictionary<string, object?>>>> ObtenerInstantanea(CancellationToken cancelacion)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancelacion);
+        await ambito.Aplicar(db, tx, Tablas, escritura: false, cancelacion);
         var resultado = new Dictionary<string, List<Dictionary<string, object?>>>();
         foreach (var tabla in Tablas)
         {
             await using var comando = db.Database.GetDbConnection().CreateCommand();
             comando.Transaction = tx.GetDbTransaction();
             // El nombre siempre procede de Tablas, nunca de una entrada HTTP.
-            comando.CommandText = $"SELECT * FROM sync_{tabla} ORDER BY id";
+            var columnas = string.Join(",", Columnas[tabla]);
+            if (tabla == "animales") columnas += ",version";
+            comando.CommandText = $"SELECT {columnas} FROM public.sync_{tabla} ORDER BY id";
             await using var lector = await comando.ExecuteReaderAsync(cancelacion);
             var filas = new List<Dictionary<string, object?>>();
             while (await lector.ReadAsync(cancelacion))
@@ -213,15 +220,35 @@ public sealed class ConsultaRelacional(GanadoContext db) : IConsultaRelacional
         await tx.CommitAsync(cancelacion);
         return resultado;
     }
+
+    public async Task<bool> PuedeEscribir(CancellationToken cancelacion)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancelacion);
+        return await ambito.Aplicar(db, tx, Tablas, escritura: false, cancelacion);
+    }
 }
 
 [ApiController]
 [Route("api/sync/relacional")]
-public sealed class ConsultaRelacionalController(IConsultaRelacional consulta) : ControllerBase
+public sealed class ConsultaRelacionalController(IConsultaRelacional consulta, AmbitoSync ambito) : ControllerBase
 {
+    [HttpGet("contexto")]
+    public async Task<IActionResult> Contexto(CancellationToken cancelacion)
+    {
+        try
+        {
+            var puedeEscribir = await consulta.PuedeEscribir(cancelacion);
+            return Ok(new { usuario = ambito.Usuario, finca = ambito.Finca, puedeEscribir });
+        }
+        catch (AccesoFincaException) { return StatusCode(403); }
+    }
+
     [HttpGet("pull")]
-    public async Task<IActionResult> Pull(CancellationToken cancelacion) =>
-        Ok(await consulta.ObtenerInstantanea(cancelacion));
+    public async Task<IActionResult> Pull(CancellationToken cancelacion)
+    {
+        try { return Ok(await consulta.ObtenerInstantanea(cancelacion)); }
+        catch (AccesoFincaException) { return StatusCode(403); }
+    }
 
     [HttpPost("push")]
     public async Task<IActionResult> Push([FromBody] Dictionary<string, List<Dictionary<string, JsonElement>>> lote, CancellationToken cancelacion)
@@ -231,6 +258,10 @@ public sealed class ConsultaRelacionalController(IConsultaRelacional consulta) :
             try { await consulta.Enviar(lote, cancelacion); return Ok(await consulta.ObtenerInstantanea(cancelacion)); }
             catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.SerializationFailure && intento < 2) { }
             catch (ConflictoAnimalException e) { return Conflict(new { codigo = "conflicto_animal", id = e.Id, error = e.Message }); }
+            catch (AccesoFincaException) { return StatusCode(403); }
+            catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.InsufficientPrivilege
+                or PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.UniqueViolation
+                or PostgresErrorCodes.CheckViolation) { return StatusCode(403); }
             catch (ArgumentException e) { return BadRequest(new { error = e.Message }); }
         }
     }

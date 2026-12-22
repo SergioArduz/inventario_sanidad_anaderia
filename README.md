@@ -1,12 +1,20 @@
 # Inventario y sanidad ganadera
 
+## Aislamiento de fincas
+
+Cada sincronización usa una credencial individual y el UUID de la finca en la cabecera `X-Finca-Id`. PostgreSQL comprueba la asignación activa en cada transacción. Los roles `editor`, `productor` y `administrador` pueden escribir fichas y actividades de su finca. El rol `lector` solo descarga. Las fincas, usuarios y asignaciones se provisionan por un canal administrativo fuera de la sincronización. La ruta antigua `/api/sync/animales` y la credencial global `Sync__Token` se retiraron.
+
+1. Una instalación nueva aplica `backend/schema_relacional.sql`. Si ya existe el esquema sin la columna `version`, aplicar primero `backend/migrar_version_animales.sql`.
+2. Revisar como administrador las fincas, los usuarios, sus asignaciones y los responsables históricos. Aplicar `psql -v ON_ERROR_STOP=1 -d <base_de_datos> -f backend/migrar_aislamiento_fincas.sql` como propietario del esquema. La migración revierte si hay relaciones entre fincas o responsables sin asignación histórica. Esos casos requieren identificar al propietario del historial antes de activar el aislamiento. Los traslados entre fincas quedan fuera del protocolo de sincronización ordinario.
+3. Usar en `ConnectionStrings__Ganado` un usuario PostgreSQL dedicado, sin propiedad sobre las tablas, sin privilegios elevados y miembro del rol `ganado_sync`. Configurar en el servidor `Sync__Credenciales__<uuid_usuario>` con un secreto aleatorio individual de al menos 32 bytes. Entregar al usuario su credencial y el UUID de la finca asignada. Servir la API por HTTPS.
+4. Al actualizar, SQLite v8 conserva las fichas, los movimientos, los adjuntos, los conflictos y las ediciones pendientes. La primera sincronización vincula el almacén local a un servidor, una cuenta y una finca autenticados. Si ya contiene varias fincas, el envío se bloquea y todos los registros permanecen disponibles para revisar su pertenencia. Una instalación vinculada no admite cambiar de cuenta o finca sobre el mismo almacén.
+
+En Windows, compilar con `dotnet build backend/Backend.csproj` y ejecutar `pwsh -NoProfile -File backend/test_dos_dispositivos.ps1`. El script prepara PostgreSQL 17 y la API, verifica la resolución desde la interfaz y prueba dos usuarios con dos bases SQLite independientes. Comprueba lecturas, fotos, escrituras cruzadas, reversión de lotes, rol lector, revocación y el alcance por transacción en PostgreSQL.
+
 ## Conflictos de edición de animales
 
-Antes de actualizar una API que ya tenga datos, ejecutar `backend/migrar_version_animales.sql` sobre PostgreSQL. Las instalaciones nuevas obtienen la columna de versión desde `backend/schema_relacional.sql`. Actualizar la API antes de los clientes: la API actual exige el campo de versión y rechaza solicitudes relacionales antiguas que carezcan de él.
+Cuando aparece un conflicto, la pantalla permite elegir el origen de cada campo editable. La fecha de nacimiento, su precisión y el parto se eligen juntos. Si los movimientos difieren, se elige un historial completo. El dispositivo archiva ambas fichas y secuencias, conserva el ingreso y las actividades compatibles y anula los movimientos descartados que ya había recibido el servidor. Si la secuencia elegida contradice una actividad, la operación se revierte y el conflicto sigue abierto. La ficha combinada queda pendiente hasta sincronizar con la API.
 
-SQLite migra a la versión 7 sin borrar las fichas ni los cambios pendientes. Cuando aparece un conflicto, la pantalla permite elegir el origen de cada campo editable. La fecha de nacimiento, su precisión y el parto se eligen juntos. Si los movimientos difieren, se elige un historial completo y de él salen la finca y la baja. El dispositivo archiva ambas fichas y secuencias, conserva el ingreso y las actividades compatibles y anula los movimientos descartados que ya había recibido el servidor. Si la secuencia elegida contradice una actividad, la operación se revierte y el conflicto sigue abierto. La ficha combinada queda pendiente hasta sincronizar con la API.
-
-`pwsh -NoProfile -File backend/test_dos_dispositivos.ps1` ejecuta las pruebas con PostgreSQL temporal. Las pruebas de interfaz usan dos bases SQLite independientes y verifican que la ficha combinada y el historial elegido se reciben en el segundo cliente. Compilar antes con `dotnet build backend/Backend.csproj`.
 
 Aplicación Flutter para registrar el inventario y las actividades sanitarias
 del ganado bovino. La capa de datos del Paso 1 utiliza Drift y SQLite para

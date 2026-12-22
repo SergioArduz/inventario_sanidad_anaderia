@@ -25,6 +25,7 @@ class PantallaAnimales extends ConsumerStatefulWidget {
 
 class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
   bool _sincronizando = false;
+  String _finca = '';
   String _direccion = const String.fromEnvironment(
     'SYNC_URL',
     defaultValue: 'http://10.0.2.2:5050/api/sync/relacional',
@@ -101,19 +102,22 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
   }
 
   Future<void> _sincronizar() async {
-    final credenciales = await showDialog<(String, String)>(
+    final credenciales = await showDialog<(String, String, String)>(
       context: context,
-      builder: (_) => _DialogoSincronizacion(direccion: _direccion),
+      builder: (_) =>
+          _DialogoSincronizacion(direccion: _direccion, finca: _finca),
     );
     if (credenciales == null || !mounted) return;
-    final (url, token) = credenciales;
+    final (url, token, finca) = credenciales;
     _direccion = url;
+    _finca = finca;
     setState(() => _sincronizando = true);
     try {
       final resultado = await SincronizadorRelacional(
         ref.read(baseDeDatosProvider),
         url,
         token: token,
+        finca: finca,
       ).sincronizar();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -239,8 +243,9 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
 
 /// El controlador vive hasta que la ruta del diálogo termina su transición.
 class _DialogoSincronizacion extends StatefulWidget {
-  const _DialogoSincronizacion({required this.direccion});
+  const _DialogoSincronizacion({required this.direccion, required this.finca});
   final String direccion;
+  final String finca;
 
   @override
   State<_DialogoSincronizacion> createState() => _DialogoSincronizacionState();
@@ -249,17 +254,20 @@ class _DialogoSincronizacion extends StatefulWidget {
 class _DialogoSincronizacionState extends State<_DialogoSincronizacion> {
   late final TextEditingController _controlador;
   final _token = TextEditingController();
+  late final TextEditingController _finca;
 
   @override
   void initState() {
     super.initState();
     _controlador = TextEditingController(text: widget.direccion);
+    _finca = TextEditingController(text: widget.finca);
   }
 
   @override
   void dispose() {
     _controlador.dispose();
     _token.dispose();
+    _finca.dispose();
     super.dispose();
   }
 
@@ -274,6 +282,10 @@ class _DialogoSincronizacionState extends State<_DialogoSincronizacion> {
           decoration: const InputDecoration(labelText: 'URL de la API'),
         ),
         TextField(
+          controller: _finca,
+          decoration: const InputDecoration(labelText: 'UUID de la finca'),
+        ),
+        TextField(
           controller: _token,
           obscureText: true,
           decoration: const InputDecoration(labelText: 'Clave de acceso'),
@@ -286,8 +298,11 @@ class _DialogoSincronizacionState extends State<_DialogoSincronizacion> {
         child: const Text('Cancelar'),
       ),
       FilledButton(
-        onPressed: () =>
-            Navigator.pop(context, (_controlador.text, _token.text)),
+        onPressed: () => Navigator.pop(context, (
+          _controlador.text,
+          _token.text,
+          _finca.text,
+        )),
         child: const Text('Sincronizar'),
       ),
     ],

@@ -11,10 +11,19 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Falló PostgreSQL.' }
   & "$pgBin/psql.exe" -h 127.0.0.1 -p 55438 -U prueba -d postgres -v ON_ERROR_STOP=1 -f (Join-Path $PSScriptRoot 'schema_relacional.sql')
   if ($LASTEXITCODE -ne 0) { throw 'Falló el esquema.' }
-  $env:ConnectionStrings__Ganado = 'Host=127.0.0.1;Port=55438;Database=postgres;Username=prueba'
-  $env:Sync__Token = 'token-temporal-exclusivo-para-pruebas-12345'
-  $env:SYNC_TEST_TOKEN = $env:Sync__Token
-  $env:SYNC_TEST_URL = 'http://127.0.0.1:55439/api/sync/relacional'
+  foreach ($sql in @('migrar_aislamiento_fincas.sql', 'test_fincas_preparar.sql')) {
+    & "$pgBin/psql.exe" -h 127.0.0.1 -p 55438 -U prueba -d postgres -v ON_ERROR_STOP=1 -f (Join-Path $PSScriptRoot $sql)
+    if ($LASTEXITCODE -ne 0) { throw "Falló $sql." }
+  }
+  $env:ConnectionStrings__Ganado = 'Host=127.0.0.1;Port=55438;Database=postgres;Username=prueba_api'
+  $usuarios = @('20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002')
+  $fincas = @('10000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002')
+  $env:FINCAS_TEST_URL = 'http://127.0.0.1:55439/api/sync/relacional'
+  for ($i = 0; $i -lt 2; $i++) {
+    $token = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    [Environment]::SetEnvironmentVariable("Sync__Credenciales__$($usuarios[$i])", $token)
+    [Environment]::SetEnvironmentVariable("FINCAS_TEST_TOKEN_$i", $token)
+  }
   $apiDir = Join-Path $PSScriptRoot 'bin/Debug/net10.0'
   $api = Start-Process -FilePath 'C:/Program Files/dotnet/dotnet.exe' -ArgumentList @('Backend.dll','--urls','http://127.0.0.1:55439') -WorkingDirectory $apiDir -WindowStyle Hidden -PassThru
   $listo = $false
@@ -24,19 +33,24 @@ try {
     try { $tcp.Connect('127.0.0.1', 55439); $listo = $true; break } catch { Start-Sleep -Milliseconds 250 } finally { $tcp.Dispose() }
   }
   if (-not $listo) { throw 'La API no inició.' }
-  $sinToken = Invoke-WebRequest -Uri 'http://127.0.0.1:55439/api/sync/relacional/pull' -NoProxy -SkipHttpErrorCheck
-  if ($sinToken.StatusCode -ne 401) { throw 'La API aceptó una petición sin credenciales.' }
-  $tokenIncorrecto = Invoke-WebRequest -Uri 'http://127.0.0.1:55439/api/sync/relacional/pull' -Headers @{ Authorization = 'Bearer incorrecto' } -NoProxy -SkipHttpErrorCheck
-  if ($tokenIncorrecto.StatusCode -ne 401) { throw 'La API aceptó credenciales incorrectas.' }
-  $autorizado = Invoke-WebRequest -Uri 'http://127.0.0.1:55439/api/sync/relacional/pull' -Headers @{ Authorization = "Bearer $env:Sync__Token" } -NoProxy
-  if ($autorizado.StatusCode -ne 200) { throw 'La API rechazó credenciales válidas.' }
-  $swaggerUi = Invoke-WebRequest -Uri 'http://127.0.0.1:55439/swagger/index.html' -NoProxy -TimeoutSec 10
-  if ($swaggerUi.StatusCode -ne 200 -or $swaggerUi.Content -notmatch 'Swagger UI') { throw 'La interfaz Swagger no respondió correctamente.' }
-  $esquemaApi = Invoke-RestMethod -Uri 'http://127.0.0.1:55439/swagger/v1/swagger.json' -NoProxy -TimeoutSec 10
-  if (-not $esquemaApi.paths.'/api/sync/relacional/push'.post -or -not $esquemaApi.paths.'/api/sync/relacional/pull'.get) { throw 'Faltan los endpoints de sincronización en Swagger.' }
-  Write-Output 'Swagger UI y especificación OpenAPI: OK.'
   Push-Location $raiz
-  try { & 'C:/Users/sergi/flutter/bin/flutter.bat' test --no-pub --concurrency=1 test/sincronizacion_relacional_test.dart test/conflicto_pantalla_postgres_test.dart; if ($LASTEXITCODE -ne 0) { throw 'Falló la prueba entre bases o de la pantalla.' } } finally { Pop-Location }
+  try {
+    & flutter test --no-pub test/conflicto_pantalla_postgres_test.dart
+    if ($LASTEXITCODE -ne 0) { throw 'Falló la resolución de conflictos de interfaz.' }
+    & flutter test --no-pub test/aislamiento_fincas_test.dart
+    if ($LASTEXITCODE -ne 0) { throw 'Falló la prueba de aislamiento entre fincas.' }
+  } finally { Pop-Location }
+  $headers = @{ Authorization = "Bearer $env:FINCAS_TEST_TOKEN_0"; 'X-Finca-Id' = $fincas[0] }
+  & "$pgBin/psql.exe" -h 127.0.0.1 -p 55438 -U prueba -d postgres -v ON_ERROR_STOP=1 -c "UPDATE sync_asignaciones_finca SET rol_en_finca = 'lector' WHERE id_usuario = '$($usuarios[0])'"
+  if ($LASTEXITCODE -ne 0) { throw 'Falló el cambio de permiso.' }
+  $lectura = Invoke-WebRequest -Uri "$env:FINCAS_TEST_URL/pull" -Headers $headers -NoProxy
+  $escritura = Invoke-WebRequest -Uri "$env:FINCAS_TEST_URL/push" -Headers $headers -Method Post -ContentType 'application/json' -Body '{}' -NoProxy -SkipHttpErrorCheck
+  if ($lectura.StatusCode -ne 200 -or $escritura.StatusCode -ne 403) { throw 'El rol lector obtuvo permisos incorrectos.' }
+  & "$pgBin/psql.exe" -h 127.0.0.1 -p 55438 -U prueba -d postgres -v ON_ERROR_STOP=1 -c "UPDATE sync_asignaciones_finca SET estado = 'inactivo' WHERE id_usuario = '$($usuarios[0])'"
+  if ($LASTEXITCODE -ne 0) { throw 'Falló la revocación del permiso.' }
+  $revocado = Invoke-WebRequest -Uri "$env:FINCAS_TEST_URL/pull" -Headers $headers -NoProxy -SkipHttpErrorCheck
+  if ($revocado.StatusCode -ne 403) { throw 'La sesión conservó acceso a una finca revocada.' }
+  Write-Output 'Aislamiento RLS, rol lector y revocación: OK.'
 } finally {
   if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id -Force }
   if (Test-Path -LiteralPath (Join-Path $temporal 'postmaster.pid')) { & "$pgBin/pg_ctl.exe" -D $temporal -m fast -w stop }

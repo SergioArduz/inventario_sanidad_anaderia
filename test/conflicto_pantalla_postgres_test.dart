@@ -32,8 +32,10 @@ Future<void> esperar(
 }
 
 void main() {
-  final url = Platform.environment['SYNC_TEST_URL'];
-  final token = Platform.environment['SYNC_TEST_TOKEN'] ?? '';
+  final url = Platform.environment['FINCAS_TEST_URL'];
+  final token = Platform.environment['FINCAS_TEST_TOKEN_0'] ?? '';
+  const origen = '10000000-0000-4000-8000-000000000001';
+  const usuario = '20000000-0000-4000-8000-000000000001';
   if (url != null) {
     _BindingPostgres().framePolicy =
         LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
@@ -48,35 +50,21 @@ void main() {
         addTearDown(b.close);
         final repoA = RepositorioAnimalesDrift(a);
         final repoB = RepositorioAnimalesDrift(b);
-        final syncA = SincronizadorRelacional(a, url!, token: token);
-        final syncB = SincronizadorRelacional(b, url, token: token);
+        final syncA = SincronizadorRelacional(
+          a,
+          url!,
+          token: token,
+          finca: origen,
+        );
+        final syncB = SincronizadorRelacional(
+          b,
+          url,
+          token: token,
+          finca: origen,
+        );
         const uuid = Uuid();
-        final origen = uuid.v4(), destino = uuid.v4(), usuario = uuid.v4();
         final fecha = DateTime.now().toUtc().subtract(const Duration(days: 2));
-        for (final (id, nombre) in [(origen, 'Origen'), (destino, 'Destino')]) {
-          await a
-              .into(a.fincas)
-              .insert(
-                FincasCompanion.insert(
-                  idFinca: id,
-                  nombre: nombre,
-                  municipio: 'Tarija',
-                  fechaActualizacion: fecha,
-                ),
-              );
-        }
-        await a
-            .into(a.usuarios)
-            .insert(
-              UsuariosCompanion.insert(
-                idUsuario: usuario,
-                nombre: 'Ana',
-                apellido: 'Prueba',
-                estado: 'activo',
-                rolGeneral: 'productor',
-                fechaActualizacion: fecha,
-              ),
-            );
+        await syncA.sincronizar();
         final creado = await RepositorioAnimalesDrift(a, ahora: () => fecha)
             .registrarExistente(
               idFinca: origen,
@@ -116,14 +104,17 @@ void main() {
           tipoMovimiento: 'venta',
           fechaMovimiento: fechaMovimiento,
         );
-        final traslado = await RepositorioMovimientosDrift(b).trasladar(
+        await repoB.registrarBaja(
           idAnimal: id,
-          idFincaDestino: destino,
           idUsuarioResponsable: usuario,
+          tipoMovimiento: 'muerte',
           fechaMovimiento: servidor
               ? fechaMovimiento
               : fechaMovimiento.subtract(const Duration(hours: 2)),
         );
+        final bajaRemota = (await RepositorioMovimientosDrift(b).listar(
+          idAnimal: id,
+        )).singleWhere((m) => m.tipoMovimiento == 'muerte');
         await syncB.sincronizar();
         await expectLater(syncA.sincronizar(), throwsFormatException);
 
@@ -145,7 +136,7 @@ void main() {
           await tester.tap(guardar);
           await esperar(
             tester,
-            find.text('Un ordeño contradice el historial.'),
+            find.text('La actividad está fuera del período activo del animal.'),
           );
           expect((await repoA.obtener(id))!.estadoSync, 'enConflicto');
           expect(
@@ -171,7 +162,7 @@ void main() {
         final combinado = (await repoA.obtener(id))!;
         expect(combinado.nombre, 'Nombre local');
         expect(combinado.arete, 'Arete remoto');
-        expect(combinado.idFincaActual, servidor ? destino : origen);
+        expect(combinado.idFincaActual, origen);
         expect(combinado.estadoSync, 'pendiente');
         expect(
           await a
@@ -190,6 +181,10 @@ void main() {
           find.widgetWithText(TextField, 'Clave de acceso'),
           token,
         );
+        await tester.enterText(
+          find.widgetWithText(TextField, 'UUID de la finca'),
+          origen,
+        );
         await tester.tap(find.text('Sincronizar'));
         await esperar(tester, find.textContaining('Sincronización terminada.'));
         expect((await repoA.obtener(id))!.estadoSync, 'sincronizado');
@@ -198,18 +193,19 @@ void main() {
         final recibido = (await repoB.obtener(id))!;
         expect(recibido.nombre, 'Nombre local');
         expect(recibido.arete, 'Arete remoto');
-        expect(recibido.idFincaActual, servidor ? destino : origen);
+        expect(recibido.idFincaActual, origen);
         final movimientos = await RepositorioMovimientosDrift(b)
             .listar(idAnimal: id);
         expect(movimientos.reversed.map((m) => m.tipoMovimiento), [
           'altaInicial',
-          servidor ? 'traslado' : 'venta',
+          servidor ? 'muerte' : 'venta',
         ]);
-        final filaTraslado =
-            await (b.select(b.movimientosInventario)
-                  ..where((m) => m.idMovimiento.equals(traslado.idMovimiento)))
+        final filaBaja =
+            await (b.select(
+                  b.movimientosInventario,
+                )..where((m) => m.idMovimiento.equals(bajaRemota.idMovimiento)))
                 .getSingle();
-        expect(filaTraslado.fechaEliminacion != null, !servidor);
+        expect(filaBaja.fechaEliminacion != null, !servidor);
         if (!servidor) {
           final ordenos = await (b.select(
             b.ordenos,

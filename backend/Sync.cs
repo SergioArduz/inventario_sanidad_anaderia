@@ -72,7 +72,7 @@ public class SyncRepository(GanadoContext db) : ISyncRepository
     }
 }
 
-[ApiController]
+[NonController]
 [Route("api/sync/animales")]
 public class SyncController(ISyncRepository repo) : ControllerBase
 {

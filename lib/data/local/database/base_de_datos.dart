@@ -28,7 +28,7 @@ class BaseDeDatos extends _$BaseDeDatos {
   BaseDeDatos.local() : this(driftDatabase(name: 'inventario_ganadero'));
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -38,6 +38,7 @@ class BaseDeDatos extends _$BaseDeDatos {
       await _crearConflictosAnimales();
       await _crearHistorialRemotoConflicto();
       await _crearArchivoMovimientosConflicto();
+      await _crearAmbitoSincronizacion();
     }),
     onUpgrade: (m, desde, hasta) async {
       if (desde < 2) await _crearMetadatosRelacionales();
@@ -46,9 +47,19 @@ class BaseDeDatos extends _$BaseDeDatos {
       if (desde < 5) await _crearConflictosAnimales();
       if (desde < 6) await _crearHistorialRemotoConflicto();
       if (desde < 7) await _crearArchivoMovimientosConflicto();
+      if (desde < 8) await _crearAmbitoSincronizacion();
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
+
+  Future<void> _crearAmbitoSincronizacion() => customStatement('''
+    CREATE TABLE ambito_sincronizacion (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      servidor TEXT NOT NULL,
+      usuario TEXT NOT NULL,
+      finca TEXT NOT NULL
+    )
+  ''');
 
   Future<void> _crearArchivoMovimientosConflicto() async {
     await customStatement('''CREATE TABLE archivo_movimientos_conflicto (

@@ -7,18 +7,64 @@ import 'package:path_provider/path_provider.dart';
 
 import '../local/database/base_de_datos.dart';
 import 'aplicar_lote_relacional.dart';
+import 'ambito_local_sync.dart';
 
 class SincronizadorRelacional {
   SincronizadorRelacional(
     this.bd,
     this.url, {
     this.token = '',
+    this.finca,
     this.directorioFotos,
   });
   final BaseDeDatos bd;
   final String url;
   final String token;
+  final String? finca;
   final Directory? directorioFotos;
+
+  void _autorizar(HttpClientRequest req) {
+    if (token.isNotEmpty) {
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    }
+    if (finca != null) {
+      req.headers.set('X-Finca-Id', finca!.trim());
+    }
+    req.followRedirects = false;
+  }
+
+  Future<bool> _vincularAmbito(HttpClient cliente, Uri base) async {
+    final req = await cliente
+        .getUrl(Uri.parse('$base/contexto'))
+        .timeout(const Duration(seconds: 10));
+    _autorizar(req);
+    final respuesta = await req.close().timeout(const Duration(seconds: 15));
+    final texto = await respuesta
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 15));
+    if (respuesta.statusCode != 200) {
+      throw const FormatException(
+        'La credencial no tiene acceso a la finca elegida.',
+      );
+    }
+    final contexto = jsonDecode(texto);
+    if (contexto is! Map ||
+        contexto['usuario'] is! String ||
+        contexto['finca'] != finca!.trim().toLowerCase() ||
+        contexto['puedeEscribir'] is! bool) {
+      throw const FormatException(
+        'El servidor no confirmó la cuenta y finca seleccionadas.',
+      );
+    }
+    await vincularAmbitoLocal(
+      bd,
+      servidor: base.toString(),
+      usuario: contexto['usuario'] as String,
+      finca: contexto['finca'] as String,
+    );
+    return contexto['puedeEscribir'] as bool;
+  }
 
   static const esquema = <String, (String, List<String>)>{
     'fincas': ('id_finca', ['nombre', 'municipio', 'comunidad', 'descripcion']),
@@ -224,9 +270,7 @@ class SincronizadorRelacional {
     final pull = await cliente
         .getUrl(Uri.parse('$base/pull'))
         .timeout(const Duration(seconds: 10));
-    if (token.isNotEmpty) {
-      pull.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-    }
+    _autorizar(pull);
     final respuesta = await pull.close().timeout(const Duration(seconds: 15));
     if (respuesta.statusCode != 200) {
       throw HttpException('API: ${respuesta.statusCode}');
@@ -299,39 +343,49 @@ class SincronizadorRelacional {
     if (kReleaseMode && base.scheme != 'https') {
       throw const FormatException('La sincronización requiere HTTPS.');
     }
-    final abiertos = await bd
-        .customSelect('SELECT id_animal FROM conflictos_animales')
-        .get();
-    if (abiertos.isNotEmpty) {
-      final cliente = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 8);
-      try {
+    if (finca != null &&
+        !RegExp(r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')
+            .hasMatch(finca!.trim())) {
+      throw const FormatException(
+        'Indica el UUID de la finca que te asignaron.',
+      );
+    }
+    final cliente = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final escribir = finca == null || await _vincularAmbito(cliente, base);
+      final abiertos = await bd
+          .customSelect('SELECT id_animal FROM conflictos_animales')
+          .get();
+      if (abiertos.isNotEmpty) {
         await _descargarConflictos(
           cliente,
           base,
           abiertos.map((r) => r.read<String>('id_animal')).toSet(),
         );
-      } finally {
-        cliente.close(force: true);
+        throw const FormatException(
+          'Revisa las fichas con conflictos antes de sincronizar.',
+        );
       }
-      throw const FormatException(
-        'Revisa las fichas con conflictos antes de sincronizar.',
-      );
-    }
-    final enviados = await bd.transaction(
-      () => _instantanea(soloPendientes: true),
-    );
-    final cliente = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 8);
-    try {
+      final enviados = !escribir
+          ? <String, List<Map<String, Object?>>>{}
+          : await bd.transaction(() => _instantanea(soloPendientes: true));
+      if (finca != null) {
+        enviados.remove('fincas');
+        enviados.remove('usuarios');
+        enviados.remove('asignaciones_finca');
+      }
       final req = await cliente
-          .postUrl(Uri.parse('$base/push'))
+          .openUrl(
+            escribir ? 'POST' : 'GET',
+            Uri.parse('$base/${escribir ? 'push' : 'pull'}'),
+          )
           .timeout(const Duration(seconds: 10));
-      if (token.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      _autorizar(req);
+      if (escribir) {
+        req.headers.contentType = ContentType.json;
+        req.write(jsonEncode(enviados));
       }
-      req.headers.contentType = ContentType.json;
-      req.write(jsonEncode(enviados));
       final respuesta = await req.close().timeout(const Duration(seconds: 15));
       final texto = await respuesta
           .transform(utf8.decoder)
@@ -435,7 +489,8 @@ class SincronizadorRelacional {
           final (idCol, _) = esquema[tabla]!;
           final central = {for (final r in remoto[tabla]!) r['id']: r};
           final local = {for (final r in actuales[tabla]!) r['id']: r};
-          for (final enviado in enviados[tabla]!) {
+          for (final enviado
+              in enviados[tabla] ?? const <Map<String, Object?>>[]) {
             final id = enviado['id'];
             final a = local[id];
             final b = central[id];

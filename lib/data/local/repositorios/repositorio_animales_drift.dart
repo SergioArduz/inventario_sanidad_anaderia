@@ -53,11 +53,17 @@ final class RepositorioAnimalesDrift implements RepositorioAnimales {
     required bool soloActivos,
   }) {
     final consulta = _bd.select(_bd.animales)
-      ..where((a) => a.fechaEliminacion.isNull());
+      ..where(
+        (a) =>
+            a.fechaEliminacion.isNull() |
+            (soloActivos
+                ? a.estadoSync.equals('enConflicto')
+                : const Constant(false)),
+      );
     if (soloActivos) {
       consulta.where(
         (a) => CustomExpression<bool>(
-          "NOT EXISTS (SELECT 1 FROM movimientos_inventario m WHERE m.id_animal = animales.id_animal AND m.fecha_eliminacion IS NULL AND m.tipo_movimiento IN ('venta', 'muerte'))",
+          "(animales.estado_sync = 'enConflicto' OR NOT EXISTS (SELECT 1 FROM movimientos_inventario m WHERE m.id_animal = animales.id_animal AND m.fecha_eliminacion IS NULL AND m.tipo_movimiento IN ('venta', 'muerte')))",
           watchedTables: [_bd.movimientosInventario],
         ),
       );

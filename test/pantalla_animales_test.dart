@@ -31,6 +31,58 @@ class RepositorioPantalla extends RepositorioFalso {
 }
 
 void main() {
+  testWidgets('lista y contador reaccionan a altas, búsqueda y bajas', (
+    tester,
+  ) async {
+    final repo = RepositorioFalso();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [repositorioAnimalesProvider.overrideWithValue(repo)],
+        child: const MainApp(),
+      ),
+    );
+    await tester.tap(find.text('Ver animales'));
+    await tester.pumpAndSettle();
+    expect(find.text('Animales encontrados: 0'), findsOneWidget);
+
+    Animal animal(String id, String nombre) => Animal(
+      idAnimal: id,
+      idFincaActual: 'f',
+      codigoInterno: id,
+      nombre: nombre,
+      sexo: 'hembra',
+      categoria: 'vaca',
+      precisionFechaNacimiento: 'desconocida',
+      fechaActualizacion: DateTime(2024),
+    );
+
+    repo.registros.addAll([animal('1', 'Luna'), animal('2', 'Sol')]);
+    repo.cambios.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Animales encontrados: 2'), findsOneWidget);
+    expect(find.text('Luna'), findsOneWidget);
+    expect(find.text('Sol'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), 'Luna');
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Animales encontrados: 1'), findsOneWidget);
+    expect(find.descendant(of: find.byType(Card), matching: find.text('Luna')), findsOneWidget);
+    expect(find.descendant(of: find.byType(Card), matching: find.text('Sol')), findsNothing);
+
+    repo.bajas.add('1');
+    repo.cambios.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Animales encontrados: 0'), findsOneWidget);
+    expect(find.descendant(of: find.byType(Card), matching: find.text('Luna')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await repo.cambios.close();
+  });
+
   testWidgets('navega y busca por código, nombre y arete', (tester) async {
     final repo = RepositorioPantalla();
     repo.registros.add(

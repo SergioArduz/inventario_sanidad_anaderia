@@ -1,0 +1,11 @@
+00:00 +0: loading D:/Cosas sergio nashe/Sergio U/Uni/Aplicaciones moviles 1/Codigo/proyecto final/inventario_sanidad_anaderia/integration_test/actividad07_android_test.dart
+Running Gradle task 'assembleDebug'...                             14,8s
+√ Built build\app\outputs\flutter-apk\app-debug.apk
+Installing build\app\outputs\flutter-apk\app-debug.apk...          710ms
+00:00 +0: Actividad 07: cuatro escenarios Android y PostgreSQL
+EVIDENCIA 1: dos animales y edición conservados al reabrir SQLite sin API.
+EVIDENCIA 2: PUSH/PULL completado; animal sincronizado y visible en API.
+EVIDENCIA 3: dos reintentos conservan un único UUID central.
+EVIDENCIA 4: LWW central y borrado lógico propagados; historial conservado.
+00:10 +1: (tearDownAll)
+00:10 +1: All tests passed!

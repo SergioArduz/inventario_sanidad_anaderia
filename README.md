@@ -1,5 +1,13 @@
 # Inventario y sanidad ganadera
 
+## Conflictos de edición de animales
+
+Antes de actualizar una API que ya tenga datos, ejecutar `backend/migrar_version_animales.sql` sobre PostgreSQL. Las instalaciones nuevas obtienen la columna de versión desde `backend/schema_relacional.sql`. Actualizar la API antes de los clientes: la API actual exige el campo de versión y rechaza solicitudes relacionales antiguas que carezcan de él.
+
+SQLite migra a la versión 7 sin borrar las fichas ni los cambios pendientes. Cuando aparece un conflicto, la pantalla permite elegir el origen de cada campo editable. La fecha de nacimiento, su precisión y el parto se eligen juntos. Si los movimientos difieren, se elige un historial completo y de él salen la finca y la baja. El dispositivo archiva ambas fichas y secuencias, conserva el ingreso y las actividades compatibles y anula los movimientos descartados que ya había recibido el servidor. Si la secuencia elegida contradice una actividad, la operación se revierte y el conflicto sigue abierto. La ficha combinada queda pendiente hasta sincronizar con la API.
+
+`pwsh -NoProfile -File backend/test_dos_dispositivos.ps1` ejecuta las pruebas con PostgreSQL temporal. Las pruebas de interfaz usan dos bases SQLite independientes y verifican que la ficha combinada y el historial elegido se reciben en el segundo cliente. Compilar antes con `dotnet build backend/Backend.csproj`.
+
 Aplicación Flutter para registrar el inventario y las actividades sanitarias
 del ganado bovino. La capa de datos del Paso 1 utiliza Drift y SQLite para
 guardar información localmente.
@@ -231,6 +239,29 @@ No se debe desinstalar la aplicación ni borrar sus datos entre los pasos.
 
 ## Paso 3: inicio, listado y formulario
 
+### Simulación de procesamiento masivo
+
+Desde «Animales», abre «Simulación de lotes» y pulsa «Simular procesamiento
+masivo de lotes». Se generan 3.000 registros y se validan con `compute` en un
+isolate en plataformas nativas; 30 registros inválidos se descartan. Los 2.970
+válidos se incorporan en bloques a un flujo en memoria, con pausas para observar
+el progreso y desplazarse por la lista. Son datos ficticios: no se guardan en
+Drift ni modifican el inventario real. Al salir se cierra el flujo y se detiene
+la incorporación; el cálculo ya iniciado puede terminar en segundo plano.
+La fluidez real debe medirse con Flutter DevTools en el dispositivo de prueba.
+
+Para comprobar los controles, pulsa «Simular timeout de red» y después
+«Reintentar»: ambos son operaciones ficticias y no contactan un servidor.
+La simulación descarta los registros inválidos y muestra su cantidad. Para
+comprobar el ciclo de vida, vuelve atrás mientras avanza el lote o la prueba
+de red y revisa la consola. El flujo se cierra al salir; el cálculo de
+`compute` ya iniciado puede terminar, pero su resultado no se publica.
+
+La pantalla de animales muestra el contador «Animales encontrados», calculado
+con la misma lista observada que se presenta en pantalla. El contador refleja
+solo animales activos que coinciden con la búsqueda y cambia automáticamente
+cuando Drift emite altas, ediciones o bajas, sin recargar manualmente.
+
 La vista de animales observa `AnimalesState` y envía `CargarAnimales` y
 `BuscarAnimales`. Para registrar o editar se abre un formulario con estado y
 eventos propios en `formulario_animal_view_model.dart`; este valida los datos y
@@ -240,31 +271,26 @@ listado. El repositorio mantiene la comprobación transaccional del código úni
 y la coherencia con los movimientos.
 
 El alta registra un ingreso inicial de un animal que ya se encuentra en la
-finca. Requiere una finca y un usuario activo ya registrados; en esta etapa aún
-no hay pantallas para crearlos. No se insertan datos de ejemplo automáticamente.
+finca. Requiere una finca y un usuario activo ya registrados; ambos pueden crearse
+desde «Fincas y responsables» o desde el formulario. No se insertan datos de
+ejemplo automáticamente.
 Las fechas de nacimiento se introducen como `dd/MM/aaaa`; si no se conocen,
-se deja la fecha vacía. La selección de parto para registrar nacimientos, el
-detalle y la baja desde la interfaz quedan pendientes. Active Recall se describe en la sección siguiente. No se añadieron dependencias para esta etapa.
+se deja la fecha vacía. Desde el listado se abre la ficha con un resumen de
+movimientos, atenciones, partos y ordeños. La baja por venta o muerte solicita
+responsable y confirmación, registra la fecha y hora actuales y conserva el
+historial. La selección de parto para registrar nacimientos queda pendiente.
+Active Recall se describe en la sección siguiente. No se añadieron dependencias.
 
-## Active Recall
+## Active Recall: repaso libre de la jornada
 
-El repaso ofrece «Protocolos de campo» (12 tarjetas de `tarjetas_protocolo.dart`)
-y «Mi hato». El ViewModel consulta los repositorios locales, prepara las tarjetas
-y conserva la respuesta correcta privada; el estado identifica la respuesta
-correcta y muestra su fuente solo después del evento `RevelarRespuesta`. Las
-opciones incluyen la correcta y se mezclan sin señalarla. Los eventos de selección,
-escritura opcional, revelación, autoevaluación, siguiente y fin comparten el mismo
-flujo en ambos modos. Solo el modo de protocolos admite respuesta escrita mediante
-su evento; la interfaz actual ofrece selección en ambos modos.
+La pantalla invita a escribir lo recordado sobre las actividades de hoy. Al
+pulsar «Comparar con registros», el ViewModel consulta los repositorios locales
+y muestra movimientos, atenciones realizadas y ordeños del día local del
+dispositivo, incluidos animales inactivos no eliminados. No presenta atenciones
+futuras como realizadas. Después el usuario se autoevalúa: Olvidado, Bien o Fácil.
+Si no hay registros en alguna categoría, la pantalla lo indica. El texto y la
+autoevaluación solo duran la sesión y nunca modifican los datos guardados.
 
-«Olvidado» agrega la tarjeta al final de la cola de la sesión. El resumen cuenta
-cada autoevaluación, incluidas repeticiones, por categoría y resultado. No se
-guarda progreso entre sesiones. Si faltan datos para un tipo se explica en pantalla.
-Para sanidad se exige un único tipo pendiente o próximo por animal y otra jornada
-registrada que permita construir una opción distinta. Para parto se usa la fecha
-probable del último evento reproductivo, siempre identificada como estimada; no se
-usa un evento anterior si el último ya es un parto. Para producción se suman los
-ordeños desde el inicio del día de hace seis días hasta el instante actual, con
-dos o más vacas y sin empate en el primer lugar. Las fechas alternativas de parto
-son distracciones, no pronósticos. Los textos clínicos generales se marcan como
-pendientes de validación veterinaria / SENASAG.
+Flujo: pantalla → eventos → ViewModel → repositorios → estado inmutable → pantalla.
+Las consultas se realizan al comparar; antes no se muestran registros. El proceso
+funciona sin conexión y no requiere cambios en el esquema de Drift.

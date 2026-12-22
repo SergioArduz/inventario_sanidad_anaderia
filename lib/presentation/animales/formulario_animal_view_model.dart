@@ -88,6 +88,10 @@ class CambiarValorFormulario extends EventoFormularioAnimal {
   final String campo, valor;
 }
 
+class RecargarOpcionesAnimal extends EventoFormularioAnimal {
+  const RecargarOpcionesAnimal();
+}
+
 class GuardarFormularioAnimal extends EventoFormularioAnimal {
   const GuardarFormularioAnimal();
 }
@@ -131,6 +135,34 @@ class FormularioAnimalViewModel extends Notifier<EstadoFormularioAnimal> {
   @override
   EstadoFormularioAnimal build() => EstadoFormularioAnimal();
 
+  Future<void> _cargarOpciones(int revision) async {
+    try {
+      final fincas = await ref.read(fincasFormularioProvider).listar();
+      final usuarios = await ref.read(usuariosFormularioProvider).listar();
+      if (!ref.mounted || revision != _revision) return;
+      state = state.copyWith(
+        cargando: false,
+        limpiarError: true,
+        fincas: fincas
+            .map((f) => OpcionFormulario(f.idFinca, f.nombre))
+            .toList(),
+        usuarios: usuarios
+            .where((u) => u.estado.trim().toLowerCase() == 'activo')
+            .map(
+              (u) => OpcionFormulario(u.idUsuario, '${u.nombre} ${u.apellido}'),
+            )
+            .toList(),
+      );
+    } catch (_) {
+      if (ref.mounted && revision == _revision) {
+        state = state.copyWith(
+          cargando: false,
+          errorGeneral: 'No se pudieron cargar las fincas y responsables.',
+        );
+      }
+    }
+  }
+
   Future<void> onEvent(EventoFormularioAnimal evento) async {
     switch (evento) {
       case AbrirFormularioAnimal(:final animal):
@@ -155,33 +187,10 @@ class FormularioAnimalViewModel extends Notifier<EstadoFormularioAnimal> {
           state = state.copyWith(cargando: false);
           return;
         }
-        try {
-          final fincas = await ref.read(fincasFormularioProvider).listar();
-          final usuarios = await ref.read(usuariosFormularioProvider).listar();
-          if (!ref.mounted || revision != _revision) return;
-          state = state.copyWith(
-            cargando: false,
-            fincas: fincas
-                .map((f) => OpcionFormulario(f.idFinca, f.nombre))
-                .toList(),
-            usuarios: usuarios
-                .where((u) => u.estado.toLowerCase() == 'activo')
-                .map(
-                  (u) => OpcionFormulario(
-                    u.idUsuario,
-                    '${u.nombre} ${u.apellido}',
-                  ),
-                )
-                .toList(),
-          );
-        } catch (_) {
-          if (ref.mounted && revision == _revision) {
-            state = state.copyWith(
-              cargando: false,
-              errorGeneral: 'No se pudieron cargar las fincas y responsables.',
-            );
-          }
-        }
+        await _cargarOpciones(revision);
+      case RecargarOpcionesAnimal():
+        if (state.animal != null || state.guardando) return;
+        await _cargarOpciones(_revision);
       case CambiarValorFormulario(:final campo, :final valor):
         if (state.guardando) return;
         final campos = {...state.campos, campo: valor};

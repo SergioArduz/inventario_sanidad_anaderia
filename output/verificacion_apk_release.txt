@@ -1,0 +1,28 @@
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/C:/Users/sergi/AppData/Local/Android/Sdk/build-tools/36.0.0/lib/apksigner.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: CN=Equipo Proyecto Ganadero, OU=Proyecto Universitario, O=Equipo, C=BO
+Signer #1 certificate SHA-256 digest: 07a7c2ec95693d6aab560061173db1aabf4b1c740124fb2b1f1e44dd27fe83f5
+Signer #1 certificate SHA-1 digest: 9e4cfbb251d2611462660afaad6cbf88ec315132
+Signer #1 certificate MD5 digest: 6c2b3d3db3fef68a23586d4ffce24216
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 3072
+Signer #1 public key SHA-256 digest: be9e213d29286f36cff5f8fac4ad7439d072e13ee5b8dc1fbb5a85cc672a1b01
+Signer #1 public key SHA-1 digest: 851ef25de38dea1e4c1d9770f7c2af567b8d759e
+Signer #1 public key MD5 digest: 63c7b3e60b8daae4074a25620274e6fc
+
+Algorithm : SHA256
+Hash      : 9DC7F87D719D3F688E05AE8E04E3A02F46FB4012D9E436832C3F9BA3F6083647
+Path      : D:\Cosas sergio nashe\Sergio U\Uni\Aplicaciones moviles 1\Codigo\proyecto final\inventario_sanidad_anaderia\build\app\outputs\flutter-apk\app-release.apk
+
+package: name='com.example.inventario_sanidad_anaderia' versionCode='1' versionName='0.1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'

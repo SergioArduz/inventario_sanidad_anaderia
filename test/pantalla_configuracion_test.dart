@@ -75,6 +75,7 @@ void main() {
       );
     });
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
     await tester.runAsync(() async {
       c.dispose();
       await bd.close();

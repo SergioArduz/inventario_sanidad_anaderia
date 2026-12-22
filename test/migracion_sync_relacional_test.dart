@@ -42,9 +42,13 @@ class BaseVersionCinco extends BaseVersionCuatro {
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
-      await super.migration.onCreate!(m);
-      await customStatement('CREATE TABLE conflictos_animales (id_animal TEXT PRIMARY KEY REFERENCES animales(id_animal), version_remota INTEGER NOT NULL, copia_remota TEXT NOT NULL, creada_en INTEGER NOT NULL)');
-      await customStatement('CREATE TABLE historial_conflictos_animales (id INTEGER PRIMARY KEY AUTOINCREMENT, id_animal TEXT NOT NULL, copia_local TEXT NOT NULL, copia_remota TEXT NOT NULL, eleccion TEXT NOT NULL, resuelta_en INTEGER NOT NULL)');
+      await super.migration.onCreate(m);
+      await customStatement(
+        'CREATE TABLE conflictos_animales (id_animal TEXT PRIMARY KEY REFERENCES animales(id_animal), version_remota INTEGER NOT NULL, copia_remota TEXT NOT NULL, creada_en INTEGER NOT NULL)',
+      );
+      await customStatement(
+        'CREATE TABLE historial_conflictos_animales (id INTEGER PRIMARY KEY AUTOINCREMENT, id_animal TEXT NOT NULL, copia_local TEXT NOT NULL, copia_remota TEXT NOT NULL, eleccion TEXT NOT NULL, resuelta_en INTEGER NOT NULL)',
+      );
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -57,8 +61,10 @@ class BaseVersionSeis extends BaseVersionCinco {
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
-      await super.migration.onCreate!(m);
-      await customStatement('CREATE TABLE historial_remoto_conflicto (id_animal TEXT PRIMARY KEY REFERENCES conflictos_animales(id_animal) ON DELETE CASCADE, movimientos TEXT NOT NULL, fincas TEXT NOT NULL, usuarios TEXT NOT NULL)');
+      await super.migration.onCreate(m);
+      await customStatement(
+        'CREATE TABLE historial_remoto_conflicto (id_animal TEXT PRIMARY KEY REFERENCES conflictos_animales(id_animal) ON DELETE CASCADE, movimientos TEXT NOT NULL, fincas TEXT NOT NULL, usuarios TEXT NOT NULL)',
+      );
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -70,30 +76,113 @@ void main() {
     final archivo = File('${dir.path}/base.sqlite');
     final vieja = BaseVersionSeis(NativeDatabase(archivo));
     final fecha = DateTime.utc(2025);
-    await vieja.into(vieja.fincas).insert(FincasCompanion.insert(idFinca: 'f', nombre: 'Finca', municipio: 'Tarija', fechaActualizacion: fecha));
-    await vieja.into(vieja.animales).insert(AnimalesCompanion.insert(idAnimal: 'a', idFincaActual: 'f', codigoInterno: 'A1', sexo: 'hembra', categoria: 'vaca', precisionFechaNacimiento: 'desconocida', fechaActualizacion: fecha));
-    await vieja.customStatement('INSERT INTO conflictos_animales VALUES (?, ?, ?, ?)', ['a', 2, '{}', 1]);
-    await vieja.customStatement('INSERT INTO historial_remoto_conflicto VALUES (?, ?, ?, ?)', ['a', '[{"tipo":"traslado"}]', '[]', '[]']);
+    await vieja
+        .into(vieja.fincas)
+        .insert(
+          FincasCompanion.insert(
+            idFinca: 'f',
+            nombre: 'Finca',
+            municipio: 'Tarija',
+            fechaActualizacion: fecha,
+          ),
+        );
+    await vieja
+        .into(vieja.animales)
+        .insert(
+          AnimalesCompanion.insert(
+            idAnimal: 'a',
+            idFincaActual: 'f',
+            codigoInterno: 'A1',
+            sexo: 'hembra',
+            categoria: 'vaca',
+            precisionFechaNacimiento: 'desconocida',
+            fechaActualizacion: fecha,
+          ),
+        );
+    await vieja.customStatement(
+      'INSERT INTO conflictos_animales VALUES (?, ?, ?, ?)',
+      ['a', 2, '{}', 1],
+    );
+    await vieja.customStatement(
+      'INSERT INTO historial_remoto_conflicto VALUES (?, ?, ?, ?)',
+      ['a', '[{"tipo":"traslado"}]', '[]', '[]'],
+    );
     await vieja.close();
     final actual = BaseDeDatos(NativeDatabase(archivo));
-    addTearDown(() async { await actual.close(); await dir.delete(recursive: true); });
-    expect((await actual.customSelect('SELECT movimientos FROM historial_remoto_conflicto').getSingle()).read<String>('movimientos'), '[{"tipo":"traslado"}]');
-    expect(await actual.customSelect('SELECT * FROM archivo_movimientos_conflicto').get(), isEmpty);
+    addTearDown(() async {
+      await actual.close();
+      await dir.delete(recursive: true);
+    });
+    expect(
+      (await actual
+              .customSelect(
+                'SELECT movimientos FROM historial_remoto_conflicto',
+              )
+              .getSingle())
+          .read<String>('movimientos'),
+      '[{"tipo":"traslado"}]',
+    );
+    expect(
+      await actual
+          .customSelect('SELECT * FROM archivo_movimientos_conflicto')
+          .get(),
+      isEmpty,
+    );
   });
   test('migra conflictos v5 sin perder la edición local', () async {
     final dir = await Directory.systemTemp.createTemp('sync_v5_');
     final archivo = File('${dir.path}/base.sqlite');
     final vieja = BaseVersionCinco(NativeDatabase(archivo));
     final fecha = DateTime.utc(2025);
-    await vieja.into(vieja.fincas).insert(FincasCompanion.insert(idFinca: 'f', nombre: 'Finca', municipio: 'Tarija', fechaActualizacion: fecha));
-    await vieja.into(vieja.animales).insert(AnimalesCompanion.insert(idAnimal: 'a', idFincaActual: 'f', codigoInterno: 'A1', nombre: const Value('Local'), sexo: 'hembra', categoria: 'vaca', precisionFechaNacimiento: 'desconocida', estadoSync: const Value('enConflicto'), fechaActualizacion: fecha));
-    await vieja.customStatement('INSERT INTO conflictos_animales VALUES (?, ?, ?, ?)', ['a', 2, '{"nombre":"Remoto"}', 1]);
+    await vieja
+        .into(vieja.fincas)
+        .insert(
+          FincasCompanion.insert(
+            idFinca: 'f',
+            nombre: 'Finca',
+            municipio: 'Tarija',
+            fechaActualizacion: fecha,
+          ),
+        );
+    await vieja
+        .into(vieja.animales)
+        .insert(
+          AnimalesCompanion.insert(
+            idAnimal: 'a',
+            idFincaActual: 'f',
+            codigoInterno: 'A1',
+            nombre: const Value('Local'),
+            sexo: 'hembra',
+            categoria: 'vaca',
+            precisionFechaNacimiento: 'desconocida',
+            estadoSync: const Value('enConflicto'),
+            fechaActualizacion: fecha,
+          ),
+        );
+    await vieja.customStatement(
+      'INSERT INTO conflictos_animales VALUES (?, ?, ?, ?)',
+      ['a', 2, '{"nombre":"Remoto"}', 1],
+    );
     await vieja.close();
     final actual = BaseDeDatos(NativeDatabase(archivo));
-    addTearDown(() async { await actual.close(); await dir.delete(recursive: true); });
+    addTearDown(() async {
+      await actual.close();
+      await dir.delete(recursive: true);
+    });
     expect((await actual.select(actual.animales).getSingle()).nombre, 'Local');
-    expect((await actual.customSelect('SELECT copia_remota FROM conflictos_animales').getSingle()).read<String>('copia_remota'), '{"nombre":"Remoto"}');
-    expect(await actual.customSelect('SELECT * FROM historial_remoto_conflicto').get(), isEmpty);
+    expect(
+      (await actual
+              .customSelect('SELECT copia_remota FROM conflictos_animales')
+              .getSingle())
+          .read<String>('copia_remota'),
+      '{"nombre":"Remoto"}',
+    );
+    expect(
+      await actual
+          .customSelect('SELECT * FROM historial_remoto_conflicto')
+          .get(),
+      isEmpty,
+    );
   });
   test('la migración desde v4 conserva cambios pendientes', () async {
     final dir = await Directory.systemTemp.createTemp('sync_v4_');
@@ -160,7 +249,12 @@ void main() {
       await actual.customSelect('SELECT * FROM conflictos_animales').get(),
       isEmpty,
     );
-    expect(await actual.customSelect('SELECT * FROM historial_remoto_conflicto').get(), isEmpty);
+    expect(
+      await actual
+          .customSelect('SELECT * FROM historial_remoto_conflicto')
+          .get(),
+      isEmpty,
+    );
   });
   test('migra datos previos y registra inserción, edición y baja', () async {
     final dir = await Directory.systemTemp.createTemp('sync_migracion_');

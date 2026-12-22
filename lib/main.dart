@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'presentation/inicio/pantalla_inicio.dart';
+import 'data/sync/sincronizacion_automatica.dart';
 import 'presentation/active_recall/pantalla_active_recall.dart';
 import 'presentation/animales/pantalla_animales.dart';
 import 'presentation/animales/animales_view_model.dart';
@@ -21,6 +22,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _actualizar();
+    ref.read(sincronizacionAutomaticaProvider).iniciar();
   }
 
   Future<void> _actualizar() async {
@@ -35,7 +37,10 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _actualizar();
+    if (state == AppLifecycleState.resumed) {
+      _actualizar();
+      ref.read(sincronizacionAutomaticaProvider).intentar();
+    }
   }
 
   @override

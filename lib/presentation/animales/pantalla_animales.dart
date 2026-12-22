@@ -4,7 +4,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/sync/sincronizador_relacional.dart';
+import '../../data/sync/sincronizacion_automatica.dart';
 import '../../data/sync/resolver_conflicto_animal.dart';
 import '../../domain/repositorios/error_repositorio.dart';
 import 'dialogo_conflicto_animal.dart';
@@ -24,13 +24,6 @@ class PantallaAnimales extends ConsumerStatefulWidget {
 }
 
 class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
-  bool _sincronizando = false;
-  String _finca = '';
-  String _direccion = const String.fromEnvironment(
-    'SYNC_URL',
-    defaultValue: 'http://10.0.2.2:5050/api/sync/relacional',
-  );
-
   Future<void> _revisarConflicto(AnimalPresentacion animal) async {
     final bd = ref.read(baseDeDatosProvider);
     final fila = await bd
@@ -101,50 +94,6 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
     }
   }
 
-  Future<void> _sincronizar() async {
-    final credenciales = await showDialog<(String, String, String)>(
-      context: context,
-      builder: (_) =>
-          _DialogoSincronizacion(direccion: _direccion, finca: _finca),
-    );
-    if (credenciales == null || !mounted) return;
-    final (url, token, finca) = credenciales;
-    _direccion = url;
-    _finca = finca;
-    setState(() => _sincronizando = true);
-    try {
-      final resultado = await SincronizadorRelacional(
-        ref.read(baseDeDatosProvider),
-        url,
-        token: token,
-        finca: finca,
-      ).sincronizar();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Sincronización terminada. Registros enviados: $resultado.',
-          ),
-        ),
-      );
-    } on FormatException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No se pudo sincronizar. Comprueba la conexión, la dirección y los datos.',
-          ),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _sincronizando = false);
-    }
-  }
-
   @override
   void initState() {
     super.initState();
@@ -174,11 +123,11 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
       ),
       body: Column(
         children: [
-          TextButton.icon(
-            onPressed: _sincronizando ? null : _sincronizar,
-            icon: const Icon(Icons.sync),
-            label: Text(
-              _sincronizando ? 'Sincronizando...' : 'Sincronizar animales',
+          ValueListenableBuilder<String>(
+            valueListenable: ref.watch(sincronizacionAutomaticaProvider).estado,
+            builder: (context, estadoSync, _) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(estadoSync),
             ),
           ),
           TextButton.icon(
@@ -239,74 +188,6 @@ class _PantallaAnimalesState extends ConsumerState<PantallaAnimales> {
       ),
     );
   }
-}
-
-/// El controlador vive hasta que la ruta del diálogo termina su transición.
-class _DialogoSincronizacion extends StatefulWidget {
-  const _DialogoSincronizacion({required this.direccion, required this.finca});
-  final String direccion;
-  final String finca;
-
-  @override
-  State<_DialogoSincronizacion> createState() => _DialogoSincronizacionState();
-}
-
-class _DialogoSincronizacionState extends State<_DialogoSincronizacion> {
-  late final TextEditingController _controlador;
-  final _token = TextEditingController();
-  late final TextEditingController _finca;
-
-  @override
-  void initState() {
-    super.initState();
-    _controlador = TextEditingController(text: widget.direccion);
-    _finca = TextEditingController(text: widget.finca);
-  }
-
-  @override
-  void dispose() {
-    _controlador.dispose();
-    _token.dispose();
-    _finca.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Sincronizar animales'),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TextField(
-          controller: _controlador,
-          decoration: const InputDecoration(labelText: 'URL de la API'),
-        ),
-        TextField(
-          controller: _finca,
-          decoration: const InputDecoration(labelText: 'UUID de la finca'),
-        ),
-        TextField(
-          controller: _token,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'Clave de acceso'),
-        ),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancelar'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, (
-          _controlador.text,
-          _token.text,
-          _finca.text,
-        )),
-        child: const Text('Sincronizar'),
-      ),
-    ],
-  );
 }
 
 class _ContenidoAnimales extends StatelessWidget {

@@ -171,22 +171,7 @@ void main() {
           hasLength(1),
         );
 
-        await tester.tap(find.text('Sincronizar animales'));
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.widgetWithText(TextField, 'URL de la API'),
-          url,
-        );
-        await tester.enterText(
-          find.widgetWithText(TextField, 'Clave de acceso'),
-          token,
-        );
-        await tester.enterText(
-          find.widgetWithText(TextField, 'UUID de la finca'),
-          origen,
-        );
-        await tester.tap(find.text('Sincronizar'));
-        await esperar(tester, find.textContaining('Sincronización terminada.'));
+        await syncA.sincronizar();
         expect((await repoA.obtener(id))!.estadoSync, 'sincronizado');
 
         await syncB.sincronizar();

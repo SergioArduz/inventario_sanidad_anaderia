@@ -38,14 +38,16 @@ class _PantallaRegistroSanitarioState
   Future<void> _cargar() async {
     try {
       final resultado = await ref.read(usuariosFormularioProvider).listar();
-      if (mounted)
+      if (mounted) {
         setState(
           () =>
               usuarios = resultado.where((u) => u.estado == 'activo').toList(),
         );
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = 'No se pudieron cargar los responsables.');
+      }
     }
   }
 
@@ -64,7 +66,7 @@ class _PantallaRegistroSanitarioState
       firstDate: DateTime(2000),
       lastDate: pendiente ? DateTime(2100) : ahora,
     );
-    if (elegida != null && mounted)
+    if (elegida != null && mounted) {
       setState(() {
         if (pendiente) {
           proxima = elegida;
@@ -72,6 +74,7 @@ class _PantallaRegistroSanitarioState
           fecha = elegida;
         }
       });
+    }
   }
 
   Future<void> _guardar() async {
@@ -114,10 +117,11 @@ class _PantallaRegistroSanitarioState
       }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => error = 'No se pudo guardar la atención. Revisa las fechas y el historial del animal.',
         );
+      }
     } finally {
       if (mounted) setState(() => guardando = false);
     }

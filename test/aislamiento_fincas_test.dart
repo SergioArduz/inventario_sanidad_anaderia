@@ -62,6 +62,7 @@ void main() {
         precisionFechaNacimiento: 'desconocida',
       );
       await previa.customStatement('DROP TABLE ambito_sincronizacion');
+      await previa.customStatement('DROP TABLE recordatorios_locales');
       await previa.customStatement('PRAGMA user_version = 7');
       await previa.close();
 
@@ -228,18 +229,34 @@ void main() {
 
     final propia = await instantanea(0, {});
     await RegistroSanitario(bases.first).registrar(
-      idAnimal: ids.first, idFinca: fincas.first, idResponsable: usuarios.first,
-      tipo: 'vacuna', fecha: DateTime.now().toUtc(),
+      idAnimal: ids.first,
+      idFinca: fincas.first,
+      idResponsable: usuarios.first,
+      tipo: 'vacuna',
+      fecha: DateTime.now().toUtc(),
       proxima: DateTime.now().toUtc().add(const Duration(days: 30)),
       producto: 'Vacuna de prueba',
     );
     await sincronizadores.first.sincronizar();
     final segundoDispositivo = BaseDeDatos(NativeDatabase.memory());
     addTearDown(segundoDispositivo.close);
-    await SincronizadorRelacional(segundoDispositivo, url!, token: tokens.first,
-      finca: fincas.first, directorioFotos: directorio).sincronizar();
-    expect(await RepositorioAtencionesDrift(segundoDispositivo).listarRealizadas(idAnimal: ids.first), hasLength(1));
-    expect(await RepositorioAtencionesDrift(segundoDispositivo).listarPendientes(idAnimal: ids.first), hasLength(1));
+    await SincronizadorRelacional(
+      segundoDispositivo,
+      url!,
+      token: tokens.first,
+      finca: fincas.first,
+      directorioFotos: directorio,
+    ).sincronizar();
+    expect(
+      await RepositorioAtencionesDrift(segundoDispositivo)
+          .listarRealizadas(idAnimal: ids.first),
+      hasLength(1),
+    );
+    expect(
+      await RepositorioAtencionesDrift(segundoDispositivo)
+          .listarPendientes(idAnimal: ids.first),
+      hasLength(1),
+    );
     final respuestaAjena = await api(1, fincas.last, 'pull');
     expect(respuestaAjena.$2, isNot(contains('Vacuna de prueba')));
     final ajena = await instantanea(1);
@@ -299,7 +316,7 @@ void main() {
 
     final cruzada = SincronizadorRelacional(
       bases.first,
-      url!,
+      url,
       token: tokens.last,
       finca: fincas.last,
     );
